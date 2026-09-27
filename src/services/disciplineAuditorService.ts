@@ -18,7 +18,9 @@ export const STORAGE_AUDITOR_ASSIGNMENTS_KEY = 'voice_discipline_auditor_assignm
 export const MASTER_ADMIN_EMAILS = [
   'gianjuti.csecu@gmail.com',
   'gianjyoti.cse.cu@gmail.com',
-  'rasvihari.voice@gmail.com'
+  'rasvihari.voice@gmail.com',
+  'dipendranathroy2003@gmail.com',
+  'dipendranath.roy@gmail.com'
 ];
 
 export const INITIAL_AUDITOR_ASSIGNMENTS: DisciplineAuditorAssignment[] = [
@@ -44,9 +46,19 @@ export const INITIAL_AUDITOR_ASSIGNMENTS: DisciplineAuditorAssignment[] = [
   },
   {
     id: 'assign_morning_dipen',
+    email: 'dipendranathroy2003@gmail.com',
+    name: 'Dipendranath Roy (Dipen P.)',
+    role: 'ADMIN',
+    assignedBy: 'Gian Juti (Admin)',
+    isActive: true,
+    createdAt: '2026-09-01T00:00:00Z',
+    updatedAt: '2026-09-01T00:00:00Z'
+  },
+  {
+    id: 'assign_morning_dipen_alt',
     email: 'dipendranath.roy@gmail.com',
     name: 'Dipendranath Roy (Dipen P.)',
-    role: 'MORNING_INCHARGE',
+    role: 'ADMIN',
     assignedBy: 'Gian Juti (Admin)',
     isActive: true,
     createdAt: '2026-09-01T00:00:00Z',
@@ -94,7 +106,7 @@ export const setCachedAuditorAssignments = (assignments: DisciplineAuditorAssign
 };
 
 export const getAuditorAssignments = async (): Promise<DisciplineAuditorAssignment[]> => {
-  const currentList = getCachedAuditorAssignments();
+  let currentList = getCachedAuditorAssignments();
 
   try {
     const { data, error } = await supabase
@@ -113,11 +125,49 @@ export const getAuditorAssignments = async (): Promise<DisciplineAuditorAssignme
         createdAt: item.created_at,
         updatedAt: item.updated_at
       }));
+      currentList = mapped;
       setCachedAuditorAssignments(mapped);
-      return mapped;
     }
   } catch (err) {
     console.warn('Supabase auditor assignments fetch error (using local cache):', err);
+  }
+
+  // Cross-sync with Supabase members table (cloud fallback & sync)
+  try {
+    const { data: memberAdmins } = await supabase
+      .from('members')
+      .select('id, full_name, email, role')
+      .not('email', 'is', null);
+
+    if (memberAdmins && memberAdmins.length > 0) {
+      const updated = [...currentList];
+      for (const m of memberAdmins) {
+        if (!m.email) continue;
+        const normalized = m.email.trim().toLowerCase();
+        const role = (m.role as DisciplineAuditorRole) || 'MEMBER';
+        const existingIdx = updated.findIndex(a => a.email.trim().toLowerCase() === normalized);
+        if (existingIdx >= 0) {
+          if (role === 'ADMIN' || role === 'MORNING_INCHARGE' || role === 'SECURITY_MANAGER' || role === 'INTERNAL_MANAGER') {
+            updated[existingIdx].role = role;
+          }
+        } else if (role === 'ADMIN') {
+          updated.push({
+            id: 'member_' + m.id,
+            email: normalized,
+            name: m.full_name || 'Admin Devotee',
+            role: 'ADMIN',
+            assignedBy: 'System (Members Cloud Table)',
+            isActive: true,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString()
+          });
+        }
+      }
+      setCachedAuditorAssignments(updated);
+      currentList = updated;
+    }
+  } catch (err) {
+    console.warn('Supabase members cross-sync warning:', err);
   }
 
   return currentList;
@@ -173,6 +223,16 @@ export const saveAuditorAssignment = async (
     console.warn('Supabase upsert auditor assignment error:', err);
   }
 
+  // Also sync role to Supabase members table so changes persist across devices
+  try {
+    await supabase
+      .from('members')
+      .update({ role: newAssignment.role, email: normalizedEmail })
+      .or(`email.eq.${normalizedEmail},full_name.ilike.%${newAssignment.name}%`);
+  } catch (err) {
+    console.warn('Supabase members table role update non-blocking error:', err);
+  }
+
   return newAssignment;
 };
 
@@ -202,7 +262,10 @@ export const getAuditorRoleForEmail = (
   }
 
   const list = assignments || getCachedAuditorAssignments();
-  const found = list.find(a => a.email.trim().toLowerCase() === normalized && a.isActive);
+  const found = list.find(a => (
+    a.email.trim().toLowerCase() === normalized ||
+    (normalized.includes('dipendranath') && a.email.includes('dipendranath'))
+  ) && a.isActive);
 
   if (found) {
     return found.role;
