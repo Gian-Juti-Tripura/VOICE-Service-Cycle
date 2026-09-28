@@ -92,14 +92,21 @@ export function computeMonthlyReport(
   payments: Payment[],
   overrides: MealOverride[],
   adjustments: BalanceAdjustment[] = [],
-  weights: MealWeight = DEFAULT_MEAL_WEIGHTS
+  weights: MealWeight = DEFAULT_MEAL_WEIGHTS,
+  monthlyMealOverrides: Record<string, number> = {},
+  monthlyPrevBalanceOverrides: Record<string, number> = {},
+  monthlyDepositOverrides: Record<string, number> = {}
 ): MonthlyReport {
   const monthBazarEntries = bazar.filter((b) => b.month === targetMonth);
   const totalBazar = monthBazarEntries.reduce((sum, b) => sum + (Number(b.amount) || 0), 0);
 
   const mealsByMember = new Map<string, number>();
   members.forEach((m) => {
-    const meals = computeMemberMeals(m, targetMonth, overrides, weights);
+    const overrideKey = `${m.id}_${targetMonth}`;
+    const calculatedMeals = computeMemberMeals(m, targetMonth, overrides, weights);
+    const meals = monthlyMealOverrides[overrideKey] !== undefined
+      ? monthlyMealOverrides[overrideKey]
+      : calculatedMeals;
     mealsByMember.set(m.id, meals);
   });
 
@@ -110,9 +117,13 @@ export function computeMonthlyReport(
     const meals = mealsByMember.get(member.id) || 0;
     const mealCost = Math.round(meals * mealRate * 100) / 100;
 
-    const deposits = payments
-      .filter((p) => p.memberId === member.id && p.month === targetMonth)
-      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    const overrideKey = `${member.id}_${targetMonth}`;
+
+    const deposits = monthlyDepositOverrides[overrideKey] !== undefined
+      ? monthlyDepositOverrides[overrideKey]
+      : payments
+          .filter((p) => p.memberId === member.id && p.month === targetMonth)
+          .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
 
     const adjustmentTotal = adjustments
       .filter((a) => a.memberId === member.id && a.month === targetMonth)
@@ -121,7 +132,10 @@ export function computeMonthlyReport(
         return sum + (a.type === 'CREDIT' ? amt : -amt);
       }, 0);
 
-    const previousBalance = member.openingBalance || 0;
+    const previousBalance = monthlyPrevBalanceOverrides[overrideKey] !== undefined
+      ? monthlyPrevBalanceOverrides[overrideKey]
+      : (member.openingBalance || 0);
+
     const finalBalance = Math.round((previousBalance + deposits + adjustmentTotal - mealCost) * 100) / 100;
 
     let status: 'Surplus' | 'Due' | 'Clear' = 'Clear';

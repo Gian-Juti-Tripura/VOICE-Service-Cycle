@@ -162,3 +162,46 @@ export function getStoredWeights(): MealWeight {
 export function saveStoredWeights(weights: MealWeight): void {
   localStorage.setItem(STORAGE_MEAL_WEIGHTS, JSON.stringify(weights));
 }
+
+export const STORAGE_MONTH_MEAL_OVERRIDES = 'advaita_month_meal_overrides_v1';
+export const STORAGE_MONTH_PREV_BALANCE_OVERRIDES = 'advaita_month_prev_balance_overrides_v1';
+export const STORAGE_MONTH_DEPOSIT_OVERRIDES = 'advaita_month_deposit_overrides_v1';
+
+export function getStoredMonthlyMealOverrides(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(STORAGE_MONTH_MEAL_OVERRIDES);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveStoredMonthlyMealOverrides(overrides: Record<string, number>): void {
+  localStorage.setItem(STORAGE_MONTH_MEAL_OVERRIDES, JSON.stringify(overrides));
+}
+
+export function getStoredMonthlyPrevBalanceOverrides(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(STORAGE_MONTH_PREV_BALANCE_OVERRIDES);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveStoredMonthlyPrevBalanceOverrides(overrides: Record<string, number>): void {
+  localStorage.setItem(STORAGE_MONTH_PREV_BALANCE_OVERRIDES, JSON.stringify(overrides));
+}
+
+export function getStoredMonthlyDepositOverrides(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(STORAGE_MONTH_DEPOSIT_OVERRIDES);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveStoredMonthlyDepositOverrides(overrides: Record<string, number>): void {
+  localStorage.setItem(STORAGE_MONTH_DEPOSIT_OVERRIDES, JSON.stringify(overrides));
+}

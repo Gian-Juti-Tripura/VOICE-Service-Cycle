@@ -11,7 +11,10 @@ import {
   getStoredBazar, 
   getStoredPayments, 
   getStoredMealOverrides, 
-  getStoredWeights 
+  getStoredWeights,
+  getStoredMonthlyMealOverrides,
+  getStoredMonthlyPrevBalanceOverrides,
+  getStoredMonthlyDepositOverrides
 } from '../../data/mealStore';
 import { computeMonthlyReport, getTodayInDhaka } from '../../lib/mealReportingEngine';
 import { type MonthlyRow } from '../../types/mealTypes';
@@ -34,7 +37,18 @@ export const MealReportsPage: React.FC = () => {
   const weights = useMemo(() => getStoredWeights(), []);
 
   const report = useMemo(() => {
-    return computeMonthlyReport(selectedMonth, members, bazar, payments, overrides, [], weights);
+    return computeMonthlyReport(
+      selectedMonth, 
+      members, 
+      bazar, 
+      payments, 
+      overrides, 
+      [], 
+      weights,
+      getStoredMonthlyMealOverrides(),
+      getStoredMonthlyPrevBalanceOverrides(),
+      getStoredMonthlyDepositOverrides()
+    );
   }, [selectedMonth, members, bazar, payments, overrides, weights]);
 
   // Generate Personal Devotee WhatsApp Statement

@@ -15,7 +15,13 @@ import {
   getStoredBazar, 
   getStoredPayments,
   getStoredWeights,
-  BAZAR_CATEGORIES_INFO
+  BAZAR_CATEGORIES_INFO,
+  getStoredMonthlyMealOverrides,
+  saveStoredMonthlyMealOverrides,
+  getStoredMonthlyPrevBalanceOverrides,
+  saveStoredMonthlyPrevBalanceOverrides,
+  getStoredMonthlyDepositOverrides,
+  saveStoredMonthlyDepositOverrides
 } from '../../data/mealStore';
 import { computeMonthlyReport, getTodayInDhaka } from '../../lib/mealReportingEngine';
 import { type MonthlyRow } from '../../types/mealTypes';
@@ -25,7 +31,6 @@ import toast from 'react-hot-toast';
 
 const STORAGE_MONTH_MANAGERS = 'advaita_month_managers_v1';
 const STORAGE_MONTH_LOCKS = 'advaita_month_locks_v1';
-const STORAGE_MONTH_MEAL_OVERRIDES = 'advaita_month_meal_overrides_v1';
 
 export const MealDashboard: React.FC = () => {
   const { language } = useLanguage();
@@ -59,14 +64,13 @@ export const MealDashboard: React.FC = () => {
   });
 
   // Manual Monthly Meal Overrides { [`${memberId}_${month}`]: number }
-  const [monthlyMealOverrides, setMonthlyMealOverrides] = useState<Record<string, number>>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_MONTH_MEAL_OVERRIDES);
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  });
+  const [monthlyMealOverrides, setMonthlyMealOverrides] = useState<Record<string, number>>(() => getStoredMonthlyMealOverrides());
+
+  // Manual Monthly Prev Balance Overrides { [`${memberId}_${month}`]: number }
+  const [monthlyPrevBalanceOverrides, setMonthlyPrevBalanceOverrides] = useState<Record<string, number>>(() => getStoredMonthlyPrevBalanceOverrides());
+
+  // Manual Monthly Deposit Overrides { [`${memberId}_${month}`]: number }
+  const [monthlyDepositOverrides, setMonthlyDepositOverrides] = useState<Record<string, number>>(() => getStoredMonthlyDepositOverrides());
 
   const [copiedDevoteeId, setCopiedDevoteeId] = useState<string | null>(null);
 
@@ -79,53 +83,35 @@ export const MealDashboard: React.FC = () => {
   }, [monthLocks]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_MONTH_MEAL_OVERRIDES, JSON.stringify(monthlyMealOverrides));
+    saveStoredMonthlyMealOverrides(monthlyMealOverrides);
   }, [monthlyMealOverrides]);
+
+  useEffect(() => {
+    saveStoredMonthlyPrevBalanceOverrides(monthlyPrevBalanceOverrides);
+  }, [monthlyPrevBalanceOverrides]);
+
+  useEffect(() => {
+    saveStoredMonthlyDepositOverrides(monthlyDepositOverrides);
+  }, [monthlyDepositOverrides]);
 
   const isLocked = !!monthLocks[selectedMonth];
   const currentManager = monthManagers[selectedMonth] || members[0]?.name || 'Utpol P.';
 
-  // Base report
-  const rawReport = useMemo(() => {
-    return computeMonthlyReport(selectedMonth, members, bazar, payments, overrides, [], weights);
-  }, [selectedMonth, members, bazar, payments, overrides, weights]);
-
-  // Apply monthly meal overrides if present
+  // Report computed with overrides
   const report = useMemo(() => {
-    let newTotalMeals = 0;
-    const updatedRows = rawReport.rows.map(row => {
-      const overrideKey = `${row.memberId}_${selectedMonth}`;
-      const overriddenMeals = monthlyMealOverrides[overrideKey] !== undefined ? monthlyMealOverrides[overrideKey] : row.meals;
-      newTotalMeals += overriddenMeals;
-      return { ...row, meals: overriddenMeals };
-    });
-
-    const newRate = newTotalMeals > 0 ? rawReport.totalBazar / newTotalMeals : 0;
-
-    const finalRows = updatedRows.map(row => {
-      const cost = Math.round(row.meals * newRate * 100) / 100;
-      const finalBalance = Math.round((row.previousBalance + row.deposits + row.adjustmentTotal - cost) * 100) / 100;
-      let status: 'Surplus' | 'Due' | 'Clear' = 'Clear';
-      if (finalBalance > 0.5) status = 'Surplus';
-      else if (finalBalance < -0.5) status = 'Due';
-
-      return {
-        ...row,
-        mealCost: cost,
-        finalBalance,
-        status
-      };
-    });
-
-    return {
-      ...rawReport,
-      totalMeals: newTotalMeals,
-      mealRate: Math.round(newRate * 100) / 100,
-      totalDue: finalRows.filter(r => r.finalBalance < 0).reduce((sum, r) => sum + Math.abs(r.finalBalance), 0),
-      totalSurplus: finalRows.filter(r => r.finalBalance > 0).reduce((sum, r) => sum + r.finalBalance, 0),
-      rows: finalRows
-    };
-  }, [rawReport, monthlyMealOverrides, selectedMonth]);
+    return computeMonthlyReport(
+      selectedMonth,
+      members,
+      bazar,
+      payments,
+      overrides,
+      [],
+      weights,
+      monthlyMealOverrides,
+      monthlyPrevBalanceOverrides,
+      monthlyDepositOverrides
+    );
+  }, [selectedMonth, members, bazar, payments, overrides, weights, monthlyMealOverrides, monthlyPrevBalanceOverrides, monthlyDepositOverrides]);
 
   // Recent bazar for this month
   const recentBazar = useMemo(() => {
@@ -151,11 +137,60 @@ export const MealDashboard: React.FC = () => {
   };
 
   const handleSaveMealOverride = (memberId: string, value: string) => {
-    const num = parseFloat(value);
+    const trimmed = value.trim();
+    if (trimmed === '') {
+      setMonthlyMealOverrides(prev => {
+        const next = { ...prev };
+        delete next[`${memberId}_${selectedMonth}`];
+        return next;
+      });
+      triggerHaptic('light');
+      toast.success(language === 'bn' ? 'মিল সংখ্যা রিসেট করা হয়েছে' : 'Meal count reset');
+      return;
+    }
+    const num = parseFloat(trimmed);
     if (isNaN(num) || num < 0) return;
     triggerHaptic('light');
     setMonthlyMealOverrides(prev => ({ ...prev, [`${memberId}_${selectedMonth}`]: num }));
-    toast.success('Updated member total meals');
+    toast.success(language === 'bn' ? 'মিল সংখ্যা আপডেট হয়েছে' : 'Updated member total meals');
+  };
+
+  const handleSavePrevBalanceOverride = (memberId: string, value: string) => {
+    const trimmed = value.trim();
+    if (trimmed === '') {
+      setMonthlyPrevBalanceOverrides(prev => {
+        const next = { ...prev };
+        delete next[`${memberId}_${selectedMonth}`];
+        return next;
+      });
+      triggerHaptic('light');
+      toast.success(language === 'bn' ? 'আগের ব্যালেন্স রিসেট হয়েছে' : 'Last balance reset');
+      return;
+    }
+    const num = parseFloat(trimmed);
+    if (isNaN(num)) return;
+    triggerHaptic('light');
+    setMonthlyPrevBalanceOverrides(prev => ({ ...prev, [`${memberId}_${selectedMonth}`]: num }));
+    toast.success(language === 'bn' ? 'আগের ব্যালেন্স সংরক্ষিত হয়েছে' : 'Updated Last Balance');
+  };
+
+  const handleSaveDepositOverride = (memberId: string, value: string) => {
+    const trimmed = value.trim();
+    if (trimmed === '') {
+      setMonthlyDepositOverrides(prev => {
+        const next = { ...prev };
+        delete next[`${memberId}_${selectedMonth}`];
+        return next;
+      });
+      triggerHaptic('light');
+      toast.success(language === 'bn' ? 'জমা পরিমাণ রিসেট হয়েছে' : 'Deposit amount reset');
+      return;
+    }
+    const num = parseFloat(trimmed);
+    if (isNaN(num) || num < 0) return;
+    triggerHaptic('light');
+    setMonthlyDepositOverrides(prev => ({ ...prev, [`${memberId}_${selectedMonth}`]: num }));
+    toast.success(language === 'bn' ? 'জমা পরিমাণ সংরক্ষিত হয়েছে' : 'Updated member deposits');
   };
 
   const handleCopyPersonalBill = async (row: MonthlyRow) => {
@@ -412,7 +447,7 @@ export const MealDashboard: React.FC = () => {
               className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden"
             >
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs min-w-[700px]">
+                <table className="w-full text-left text-xs min-w-[780px]">
                   <thead className="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-bold uppercase tracking-wider text-[10px] border-b border-slate-200 dark:border-slate-700">
                     <tr>
                       <th className="py-3 px-3.5">Name</th>
@@ -437,12 +472,61 @@ export const MealDashboard: React.FC = () => {
                             {row.name}
                           </td>
 
-                          <td className="py-2.5 px-2 text-right font-mono text-slate-500">
-                            ৳{row.previousBalance.toFixed(0)}
+                          {/* Editable Last Bal Cell */}
+                          <td className="py-2.5 px-2 text-right">
+                            {!isLocked ? (
+                              <div className="pdf-hide inline-flex items-center justify-end gap-1">
+                                <span className="text-[10px] text-slate-400 font-mono">৳</span>
+                                <input
+                                  type="number"
+                                  step="1"
+                                  key={`prev_${row.memberId}_${selectedMonth}`}
+                                  defaultValue={row.previousBalance}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') e.currentTarget.blur();
+                                  }}
+                                  onBlur={(e) => handleSavePrevBalanceOverride(row.memberId, e.target.value)}
+                                  className="w-16 text-right rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 py-1 px-1.5 text-xs font-bold text-slate-700 dark:text-slate-300 font-mono focus:ring-1 focus:ring-amber-500 focus:outline-hidden"
+                                  title={language === 'bn' ? 'আগের ব্যালেন্স পরিবর্তন করুন' : 'Edit Last Balance (৳)'}
+                                />
+                              </div>
+                            ) : (
+                              <span className="font-mono text-slate-500">
+                                {row.previousBalance >= 0 ? `৳${row.previousBalance.toFixed(0)}` : `-৳${Math.abs(row.previousBalance).toFixed(0)}`}
+                              </span>
+                            )}
+                            <span className="pdf-only hidden font-mono text-slate-500">
+                              {row.previousBalance >= 0 ? `৳${row.previousBalance.toFixed(0)}` : `-৳${Math.abs(row.previousBalance).toFixed(0)}`}
+                            </span>
                           </td>
 
-                          <td className="py-2.5 px-2 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                            ৳{row.deposits.toFixed(0)}
+                          {/* Editable Deposits Cell */}
+                          <td className="py-2.5 px-2 text-right">
+                            {!isLocked ? (
+                              <div className="pdf-hide inline-flex items-center justify-end gap-1">
+                                <span className="text-[10px] text-emerald-500/70 font-mono">৳</span>
+                                <input
+                                  type="number"
+                                  step="1"
+                                  min="0"
+                                  key={`dep_${row.memberId}_${selectedMonth}`}
+                                  defaultValue={row.deposits}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') e.currentTarget.blur();
+                                  }}
+                                  onBlur={(e) => handleSaveDepositOverride(row.memberId, e.target.value)}
+                                  className="w-16 text-right rounded-lg border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/40 dark:bg-emerald-950/20 py-1 px-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 font-mono focus:ring-1 focus:ring-emerald-500 focus:outline-hidden"
+                                  title={language === 'bn' ? 'জমা পরিমাণ পরিবর্তন করুন' : 'Edit Deposits (৳)'}
+                                />
+                              </div>
+                            ) : (
+                              <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                                ৳{row.deposits.toFixed(0)}
+                              </span>
+                            )}
+                            <span className="pdf-only hidden font-mono font-bold text-emerald-600">
+                              ৳{row.deposits.toFixed(0)}
+                            </span>
                           </td>
 
                           <td className="py-2.5 px-2 text-right font-mono font-medium text-slate-700 dark:text-slate-300">
@@ -457,9 +541,14 @@ export const MealDashboard: React.FC = () => {
                                   type="number"
                                   step="0.5"
                                   min="0"
+                                  key={`meal_${row.memberId}_${selectedMonth}`}
                                   defaultValue={row.meals}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') e.currentTarget.blur();
+                                  }}
                                   onBlur={(e) => handleSaveMealOverride(row.memberId, e.target.value)}
-                                  className="w-14 text-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 py-1 text-xs font-bold text-slate-900 dark:text-white font-mono"
+                                  className="w-14 text-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 py-1 text-xs font-bold text-slate-900 dark:text-white font-mono focus:ring-1 focus:ring-amber-500 focus:outline-hidden"
+                                  title={language === 'bn' ? 'মোট মিল পরিবর্তন করুন' : 'Edit Total Meals'}
                                 />
                               </div>
                             ) : (
@@ -510,9 +599,15 @@ export const MealDashboard: React.FC = () => {
                     {/* TOTAL SUMMARY FOOTER ROW */}
                     <tr className="border-t-2 border-slate-300 dark:border-slate-700 font-black bg-slate-100/70 dark:bg-slate-800/80 text-slate-900 dark:text-white">
                       <td className="py-3 px-3.5 uppercase font-mono">TOTAL</td>
-                      <td className="py-3 px-2 text-right font-mono">৳{totalPrev.toFixed(0)}</td>
-                      <td className="py-3 px-2 text-right font-mono text-emerald-600 dark:text-emerald-400">৳{totalDeposit.toFixed(0)}</td>
-                      <td className="py-3 px-2 text-right font-mono">৳{(totalPrev + totalDeposit).toFixed(0)}</td>
+                      <td className="py-3 px-2 text-right font-mono">
+                        {totalPrev >= 0 ? `৳${totalPrev.toFixed(0)}` : `-৳${Math.abs(totalPrev).toFixed(0)}`}
+                      </td>
+                      <td className="py-3 px-2 text-right font-mono text-emerald-600 dark:text-emerald-400">
+                        ৳{totalDeposit.toFixed(0)}
+                      </td>
+                      <td className="py-3 px-2 text-right font-mono">
+                        {(totalPrev + totalDeposit) >= 0 ? `৳${(totalPrev + totalDeposit).toFixed(0)}` : `-৳${Math.abs(totalPrev + totalDeposit).toFixed(0)}`}
+                      </td>
                       <td className="py-3 px-3 text-center font-mono">{report.totalMeals.toFixed(1)}</td>
                       <td className="py-3 px-2 text-right font-mono">৳{totalMealCost.toFixed(0)}</td>
                       <td className="py-3 px-2 text-right font-mono">
