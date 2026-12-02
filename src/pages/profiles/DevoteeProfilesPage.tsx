@@ -2,22 +2,12 @@ import React, { useState, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { 
   User, 
-  Users,
-  Mail, 
-  Phone, 
-  Calendar, 
-  MapPin, 
-  Droplet, 
-  Heart, 
-  Sparkles, 
   Plus, 
   Search, 
-  Filter, 
   Share2, 
   ShieldCheck, 
   X, 
   Building,
-  UserCheck,
   Edit3,
   Trash2,
   Lock,
@@ -26,7 +16,6 @@ import {
   Camera,
   Save,
   Check,
-  Crown,
   BookOpen,
   Award,
   Quote,
@@ -146,7 +135,8 @@ export default function DevoteeProfilesPage() {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingDevotee, setEditingDevotee] = useState<DevoteeProfile | null>(null);
 
-  // Open Nectar Drop Input Form State (keyed by devotee id)
+  // Expandable Nectar Notes toggle & form state (hidden by default to keep cards clean)
+  const [expandedNectarId, setExpandedNectarId] = useState<string | null>(null);
   const [openNectarFormId, setOpenNectarFormId] = useState<string | null>(null);
   const [nectarText, setNectarText] = useState("");
   const [nectarAuthor, setNectarAuthor] = useState("");
@@ -624,552 +614,322 @@ export default function DevoteeProfilesPage() {
   });
 
   return (
-    <div className="min-h-screen bg-slate-50/50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans pb-24 transition-colors">
-      
-      {/* ================= PAGE HEADER & OFFICIAL BANNER ================= */}
-      <div className="w-full bg-gradient-to-r from-amber-600 via-orange-600 to-indigo-900 text-white shadow-xl py-8 px-4 sm:px-6 lg:px-8 relative overflow-hidden">
-        <div className="absolute -right-16 -top-16 w-80 h-80 bg-amber-400/20 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -left-16 -bottom-16 w-80 h-80 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none" />
+    <div className="min-h-screen bg-transparent text-slate-900 dark:text-slate-100 font-sans pb-24 transition-colors">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 space-y-5">
 
-        <div className="max-w-6xl mx-auto space-y-6 relative z-10">
-          
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-white/15 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="relative shrink-0">
-                <div className="absolute -inset-1 rounded-2xl bg-amber-400 opacity-80 blur-md animate-pulse" />
-                <div className="relative w-12 h-12 rounded-2xl bg-slate-950 p-0.5 shadow-[0_0_20px_rgba(251,191,36,0.7)] border-2 border-amber-400/80 flex items-center justify-center shrink-0">
-                  <img src="/assets/iyf_logo.png" alt="IYF" className="w-full h-full object-cover rounded-xl" />
-                </div>
-              </div>
-              <div>
-                <span className="text-[10px] sm:text-xs font-mono font-black uppercase tracking-widest text-amber-200">
-                  Advaita VOICE • IYF Chittagong
-                </span>
-                <div className="text-sm sm:text-base font-black text-white">
-                  {isBn ? "পরম্পরা গুরুবর্গ ও নিবাসী ভক্ত ডিরেক্টরি" : "Parampara Lineage & Resident Devotees"}
-                </div>
-              </div>
-            </div>
-
-            {/* Action Buttons */}
-            <div className="flex items-center gap-2 flex-wrap">
-              <button
-                onClick={toggleAdminMode}
-                className={`px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5 transition-all cursor-pointer text-xs ${
-                  isAdminMode 
-                    ? "bg-amber-400 text-slate-950 shadow-md ring-2 ring-amber-300" 
-                    : "bg-black/30 hover:bg-black/50 text-white"
-                }`}
-                title="Toggle Admin Edit Controls"
-              >
-                {isAdminMode ? <ShieldCheck size={14} className="text-slate-950" /> : <Lock size={14} />}
-                <span>{isAdminMode ? (isBn ? "অ্যাডমিন মোড: চালু" : "Admin: ON") : (isBn ? "অ্যাডমিন মোড: বন্ধ" : "Admin: OFF")}</span>
-              </button>
-
-              {/* Multi-Format Export Dropdown */}
-              <div className="relative">
-                <button
-                  onClick={() => { triggerHaptic("selection"); setShowExportMenu(prev => !prev); }}
-                  className="px-3 py-1.5 rounded-xl bg-black/30 hover:bg-black/50 text-amber-200 font-bold flex items-center gap-1.5 transition-all cursor-pointer text-xs border border-amber-400/25 shadow-xs"
-                  title="Export Devotees Directory in multiple formats"
-                >
-                  <Download size={13} className="text-amber-400" />
-                  <span>{isBn ? "এক্সপোর্ট" : "Export"}</span>
-                  <ChevronDown size={12} className={`transition-transform duration-200 ${showExportMenu ? "rotate-180" : ""}`} />
-                </button>
-
-                {/* Dropdown Menu Modal */}
-                {showExportMenu && (
-                  <>
-                    <div 
-                      className="fixed inset-0 z-40" 
-                      onClick={() => setShowExportMenu(false)} 
-                    />
-                    <div className="absolute right-0 mt-2 w-60 rounded-2xl bg-slate-900/98 dark:bg-slate-900 text-slate-100 border border-amber-400/40 shadow-2xl backdrop-blur-2xl p-1.5 z-50 animate-in fade-in slide-in-from-top-2 duration-150 space-y-0.5">
-                      <div className="px-3 py-1.5 border-b border-white/10 text-[10px] font-bold text-amber-300 font-mono uppercase tracking-wider">
-                        {isBn ? "ফরম্যাট বেছে নিন (Choose Format)" : "Choose Export Format"}
-                      </div>
-                      
-                      {/* 1. PDF */}
-                      <button
-                        onClick={handleExportProfilesPDF}
-                        className="w-full px-3 py-2 rounded-xl text-left text-xs font-semibold hover:bg-amber-500/20 hover:text-amber-200 flex items-center gap-2.5 transition-colors cursor-pointer group"
-                      >
-                        <FileText size={15} className="text-rose-400 group-hover:scale-110 transition-transform shrink-0" />
-                        <div>
-                          <div className="font-bold text-slate-100 group-hover:text-amber-200">{isBn ? "পিডিএফ ডকুমেন্ট (.pdf)" : "PDF Document (.pdf)"}</div>
-                          <div className="text-[9.5px] text-slate-400 font-normal">{isBn ? "প্রিন্ট ও অফিশিয়াল লেজার" : "Official Printable Ledger"}</div>
-                        </div>
-                      </button>
-
-                      {/* 2. Excel */}
-                      <button
-                        onClick={handleExportProfilesExcel}
-                        className="w-full px-3 py-2 rounded-xl text-left text-xs font-semibold hover:bg-amber-500/20 hover:text-amber-200 flex items-center gap-2.5 transition-colors cursor-pointer group"
-                      >
-                        <Layers size={15} className="text-emerald-400 group-hover:scale-110 transition-transform shrink-0" />
-                        <div>
-                          <div className="font-bold text-slate-100 group-hover:text-amber-200">{isBn ? "এক্সেল স্প্রেডশীট (.xls)" : "Excel Spreadsheet (.xls)"}</div>
-                          <div className="text-[9.5px] text-slate-400 font-normal">{isBn ? "মাইক্রোসফট এক্সেল ও শিটস" : "Formatted Excel & Sheets"}</div>
-                        </div>
-                      </button>
-
-                      {/* 3. CSV */}
-                      <button
-                        onClick={handleExportProfilesCSV}
-                        className="w-full px-3 py-2 rounded-xl text-left text-xs font-semibold hover:bg-amber-500/20 hover:text-amber-200 flex items-center gap-2.5 transition-colors cursor-pointer group"
-                      >
-                        <Download size={15} className="text-amber-400 group-hover:scale-110 transition-transform shrink-0" />
-                        <div>
-                          <div className="font-bold text-slate-100 group-hover:text-amber-200">{isBn ? "সিএসভি ফাইল (.csv)" : "CSV File (.csv)"}</div>
-                          <div className="text-[9.5px] text-slate-400 font-normal">{isBn ? "ইউটিএফ-৮ র ডেটা" : "Raw UTF-8 Table Data"}</div>
-                        </div>
-                      </button>
-
-                      {/* 4. Direct Print */}
-                      <button
-                        onClick={handlePrintDirectory}
-                        className="w-full px-3 py-2 rounded-xl text-left text-xs font-semibold hover:bg-amber-500/20 hover:text-amber-200 flex items-center gap-2.5 transition-colors cursor-pointer group"
-                      >
-                        <Printer size={15} className="text-sky-400 group-hover:scale-110 transition-transform shrink-0" />
-                        <div>
-                          <div className="font-bold text-slate-100 group-hover:text-amber-200">{isBn ? "ডিরেক্টরি প্রিন্ট করুন" : "Print Devotee Directory"}</div>
-                          <div className="text-[9.5px] text-slate-400 font-normal">{isBn ? "সরাসরি প্রিন্টার বা পিডিএফ" : "Direct Browser Print"}</div>
-                        </div>
-                      </button>
-
-                      {/* 5. Copy Contacts */}
-                      <button
-                        onClick={handleCopyContacts}
-                        className="w-full px-3 py-2 rounded-xl text-left text-xs font-semibold hover:bg-amber-500/20 hover:text-amber-200 flex items-center gap-2.5 transition-colors cursor-pointer group"
-                      >
-                        <Copy size={15} className="text-purple-400 group-hover:scale-110 transition-transform shrink-0" />
-                        <div>
-                          <div className="font-bold text-slate-100 group-hover:text-amber-200">{isBn ? "কন্টাক্ট কপি করুন" : "Copy Contacts List"}</div>
-                          <div className="text-[9.5px] text-slate-400 font-normal">{isBn ? "হোয়াটসঅ্যাপ বা মেসেজ" : "Text format for WhatsApp"}</div>
-                        </div>
-                      </button>
-
-                      {/* 6. JSON Backup */}
-                      <button
-                        onClick={handleExportProfilesJSON}
-                        className="w-full px-3 py-2 rounded-xl text-left text-xs font-semibold hover:bg-amber-500/20 hover:text-amber-200 flex items-center gap-2.5 transition-colors cursor-pointer group border-t border-white/10"
-                      >
-                        <Save size={15} className="text-orange-400 group-hover:scale-110 transition-transform shrink-0" />
-                        <div>
-                          <div className="font-bold text-slate-100 group-hover:text-amber-200">{isBn ? "জেসন ব্যাকআপ (.json)" : "JSON Full Backup (.json)"}</div>
-                          <div className="text-[9.5px] text-slate-400 font-normal">{isBn ? "সম্পূর্ণ ডেটা ব্যাকআপ" : "Full Database Backup"}</div>
-                        </div>
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {isAdminMode && (
-                <button
-                  onClick={handleResetToSeedData}
-                  className="px-2.5 py-1.5 rounded-xl bg-black/30 hover:bg-rose-900/60 text-rose-300 hover:text-rose-200 font-bold flex items-center gap-1 transition-all cursor-pointer text-xs"
-                  title="Reset to Initial Default Directory"
-                >
-                  <RotateCcw size={12} />
-                  <span>Reset</span>
-                </button>
-              )}
-            </div>
+        {/* ================= MINIMAL CLEAN HEADER ================= */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/80 dark:border-slate-800">
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {isBn ? "প্রোফাইল ও পরম্পরা" : "Profiles"}
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              {isBn ? "আধ্যাত্মিক পরম্পরা ও নিবাসী ভক্ত ডিরেক্টরি" : "Spiritual Lineage & Resident Devotee Directory"}
+            </p>
           </div>
 
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl sm:text-4xl font-black tracking-tight leading-tight">
-                {isBn ? "ভয়েস প্রোফাইল ও পরম্পরা বিবরণী" : "VOICE Profiles & Spiritual Lineage"}
-              </h1>
-              <p className="text-xs sm:text-sm text-amber-100 font-medium mt-1">
-                "Rekindling Wisdom, Reviving Love" • {isBn ? "আধ্যাত্মিক গুরুবর্গের পূর্ণাঙ্গ জীবনী ও নিবাসী ভক্তদের ডিরেক্টরি" : "Authentic Lineage Biographies & Devotee Directory"}
-              </p>
-            </div>
-
+          <div className="flex items-center gap-2 flex-wrap">
             {activeViewTab === "RESIDENTS" && isAdminMode && (
               <button
                 onClick={() => setIsAddModalOpen(true)}
-                className="self-start md:self-auto px-4 py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black flex items-center gap-2 shadow-lg hover:scale-105 active:scale-95 transition-all cursor-pointer text-xs sm:text-sm"
+                className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
               >
-                <Plus size={16} />
-                <span>{isBn ? "নতুন ভক্ত প্রোফাইল যোগ করুন" : "Add Devotee Profile"}</span>
+                <Plus size={14} />
+                <span>{isBn ? "যোগ করুন" : "Add Profile"}</span>
+              </button>
+            )}
+
+            <button
+              onClick={toggleAdminMode}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 border transition-colors cursor-pointer ${
+                isAdminMode
+                  ? "bg-amber-500/15 border-amber-500/30 text-amber-800 dark:text-amber-300"
+                  : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300"
+              }`}
+              title="Toggle Admin Edit Controls"
+            >
+              {isAdminMode ? <ShieldCheck size={13} /> : <Lock size={13} />}
+              <span>{isAdminMode ? (isBn ? "অ্যাডমিন" : "Admin") : (isBn ? "দর্শক" : "View")}</span>
+            </button>
+
+            <div className="relative">
+              <button
+                onClick={() => { triggerHaptic("selection"); setShowExportMenu(prev => !prev); }}
+                className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5 transition-colors cursor-pointer"
+                title="Export Directory"
+              >
+                <Download size={13} />
+                <span>{isBn ? "এক্সপোর্ট" : "Export"}</span>
+                <ChevronDown size={12} className={`transition-transform duration-150 ${showExportMenu ? "rotate-180" : ""}`} />
+              </button>
+
+              {showExportMenu && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setShowExportMenu(false)} />
+                  <div className="absolute right-0 mt-1.5 w-52 rounded-xl bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-800 shadow-xl p-1 z-50 space-y-0.5">
+                    <button onClick={handleExportProfilesPDF} className="w-full px-3 py-2 rounded-lg text-left text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer">
+                      <FileText size={14} className="text-slate-400 shrink-0" />
+                      <span>{isBn ? "পিডিএফ (.pdf)" : "PDF (.pdf)"}</span>
+                    </button>
+                    <button onClick={handleExportProfilesExcel} className="w-full px-3 py-2 rounded-lg text-left text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer">
+                      <Layers size={14} className="text-slate-400 shrink-0" />
+                      <span>{isBn ? "এক্সেল (.xls)" : "Excel (.xls)"}</span>
+                    </button>
+                    <button onClick={handleExportProfilesCSV} className="w-full px-3 py-2 rounded-lg text-left text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer">
+                      <Download size={14} className="text-slate-400 shrink-0" />
+                      <span>{isBn ? "সিএসভি (.csv)" : "CSV (.csv)"}</span>
+                    </button>
+                    <button onClick={handlePrintDirectory} className="w-full px-3 py-2 rounded-lg text-left text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer">
+                      <Printer size={14} className="text-slate-400 shrink-0" />
+                      <span>{isBn ? "প্রিন্ট" : "Print"}</span>
+                    </button>
+                    <button onClick={handleCopyContacts} className="w-full px-3 py-2 rounded-lg text-left text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer">
+                      <Copy size={14} className="text-slate-400 shrink-0" />
+                      <span>{isBn ? "কন্টাক্ট কপি" : "Copy Contacts"}</span>
+                    </button>
+                    <button onClick={handleExportProfilesJSON} className="w-full px-3 py-2 rounded-lg text-left text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2 cursor-pointer border-t border-slate-100 dark:border-slate-800">
+                      <Save size={14} className="text-slate-400 shrink-0" />
+                      <span>{isBn ? "জেসন ব্যাকআপ" : "JSON Backup"}</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {isAdminMode && (
+              <button
+                onClick={handleResetToSeedData}
+                className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
+                title={isBn ? "রিসেট" : "Reset Directory"}
+                aria-label="Reset Directory"
+              >
+                <RotateCcw size={14} />
               </button>
             )}
           </div>
-
-          {/* Official Center & Leadership Reference Card */}
-          <div className="p-4 rounded-2xl bg-black/25 border border-white/15 backdrop-blur-md grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-            <div className="flex items-start gap-2">
-              <Building size={16} className="text-amber-300 shrink-0 mt-0.5" />
-              <div>
-                <div className="text-[10px] text-amber-200 uppercase font-mono">{isBn ? "আশ্রম ও কেন্দ্র" : "Ashram & Center"}</div>
-                <div className="font-bold text-white leading-tight">Radhamadhav Temple & Gour Nitai Ashram</div>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2">
-              <MapPin size={16} className="text-amber-300 shrink-0 mt-0.5" />
-              <div>
-                <div className="text-[10px] text-amber-200 uppercase font-mono">{isBn ? "ভয়েস ক্যাম্পাস ঠিকানা" : "VOICE Campus Address"}</div>
-                <div className="font-bold text-white leading-tight">Forestry Garage, South Campus, CU</div>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2">
-              <ShieldCheck size={16} className="text-amber-300 shrink-0 mt-0.5" />
-              <div>
-                <div className="text-[10px] text-amber-200 uppercase font-mono">{isBn ? "কেয়ারটেকার" : "VOICE Caretaker"}</div>
-                <div className="font-bold text-white leading-tight">HG Rasvihari Krishna Chandra Das</div>
-                <a href="tel:01875835986" className="text-[11px] text-amber-200 underline font-mono">01875835986</a>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2">
-              <UserCheck size={16} className="text-amber-300 shrink-0 mt-0.5" />
-              <div>
-                <div className="text-[10px] text-amber-200 uppercase font-mono">{isBn ? "কো-অর্ডিনেটর" : "VOICE Coordinator"}</div>
-                <div className="font-bold text-white leading-tight">Utpol Das Khocon (ACCE)</div>
-                <a href="tel:01790839891" className="text-[11px] text-amber-200 underline font-mono">01790839891</a>
-              </div>
-            </div>
-          </div>
-
         </div>
-      </div>
 
-      {/* ================= PRIMARY NAVIGATION TAB BAR (LINEAGE vs RESIDENTS) ================= */}
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
-        <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+        {/* ================= SEGMENTED TAB CONTROL ================= */}
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100/90 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 max-w-md">
           <button
             onClick={() => { triggerHaptic("selection"); setActiveViewTab("LINEAGE"); setSearchParams({ tab: "lineage" }); }}
-            className={`flex-1 py-3 px-3 sm:px-4 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer ${
+            className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
               activeViewTab === "LINEAGE"
-                ? "bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-md scale-[1.01]"
-                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                ? "bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm"
+                : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
             }`}
           >
-            <Crown size={17} className={activeViewTab === "LINEAGE" ? "text-slate-950" : "text-amber-500"} />
-            <span>{isBn ? "🌸 পরম গুরুবর্গ ও আধ্যাত্মিক পরম্পরা (৪ জন)" : "🌸 Spiritual Masters & Lineage (4)"}</span>
+            {isBn ? "আধ্যাত্মিক পরম্পরা (৪)" : "Spiritual Lineage (4)"}
           </button>
 
           <button
             onClick={() => { triggerHaptic("selection"); setActiveViewTab("RESIDENTS"); setSearchParams({ tab: "residents" }); }}
-            className={`flex-1 py-3 px-3 sm:px-4 rounded-xl font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer ${
+            className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
               activeViewTab === "RESIDENTS"
-                ? "bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-md scale-[1.01]"
-                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                ? "bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm"
+                : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
             }`}
           >
-            <Users size={17} className={activeViewTab === "RESIDENTS" ? "text-white" : "text-indigo-500"} />
-            <span>{isBn ? `👥 নিবাসী ভক্ত ডিরেক্টরি (${devotees.length})` : `Resident Devotees (${devotees.length})`}</span>
+            {isBn ? `নিবাসী ভক্ত (${devotees.length})` : `Devotees (${devotees.length})`}
           </button>
         </div>
-      </div>
 
-      {/* ================= TAB 1: SPIRITUAL LINEAGE (4 SUPREME MASTERS) ================= */}
-      {activeViewTab === "LINEAGE" && (
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
-          
-          {/* Lineage Header Banner */}
-          <div className="p-6 rounded-3xl bg-gradient-to-br from-amber-500/10 via-orange-500/5 to-indigo-500/10 border border-amber-500/25 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-black uppercase font-mono tracking-wider border border-amber-500/20">
-                <Sparkles size={13} className="text-amber-500" />
-                <span>{isBn ? "গৌড়ীয় বৈষ্ণব পরম্পরা ও ভয়েস অভিভাবকত্ব" : "Gaudiya Vaishnava Parampara & Guardians"}</span>
-              </div>
-              <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
-                {isBn ? "ভয়েস আন্দোলনের ৪ প্রধান আধ্যাত্মিক স্তম্ভ ও আচার্যবর্গ" : "The 4 Supreme Spiritual Guardians of VOICE"}
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-3xl leading-relaxed">
-                {isBn 
-                  ? "শ্রীল প্রভুপাদের দিব্য আদেশ, শ্রীশ্রীমৎ জয়পতাকা স্বামী গুরুমহারাজের পরম অভিভাবকত্ব, শ্রীশ্রীমৎ ভক্তিপুরুষোত্তম স্বামী মহারাজের স্নেহময় দিকনির্দেশনা এবং শ্রীমান রাধেশ্যাম দাস প্রভুর উদ্ভাবনী শিক্ষা পদ্ধতির মেলবন্ধনে অদ্বৈত ভয়েস পরিচালিত।"
-                  : "Empowered by Srila Prabhupada's global mission, blessed by HH Jayapataka Swami Gurumaharaja, guided by HH Bhakti Purushottama Swami Maharaj, and engineered by HG Radheshyam Das Prabhu."
-                }
-              </p>
-            </div>
-
-            {/* Quick Search */}
-            <div className="relative w-full md:w-72 shrink-0">
-              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+        {/* ================= TAB 1: SPIRITUAL LINEAGE ================= */}
+        {activeViewTab === "LINEAGE" && (
+          <div className="space-y-4">
+            <div className="relative max-w-sm">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
-                placeholder={isBn ? "গুরুবর্গের নাম বা পদবি দিয়ে খুঁজুন..." : "Search Acharyas by name, title..."}
+                placeholder={isBn ? "আচার্য খুঁজুন..." : "Search lineage..."}
                 value={lineageSearchQuery}
                 onChange={(e) => setLineageSearchQuery(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500 shadow-xs font-medium"
+                className="w-full pl-8 pr-8 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500/40"
               />
               {lineageSearchQuery && (
-                <button onClick={() => setLineageSearchQuery("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                <button
+                  onClick={() => setLineageSearchQuery("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
                   <X size={13} />
                 </button>
               )}
             </div>
-          </div>
 
-          {/* 4 Grand Acharya Cards Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {filteredLineage.map((master) => (
-              <div
-                key={master.id}
-                className="group relative flex flex-col justify-between rounded-3xl bg-white dark:bg-slate-900 border border-amber-500/30 dark:border-amber-500/20 shadow-md hover:shadow-2xl transition-all duration-300 overflow-hidden p-6 sm:p-7 space-y-5"
-              >
-                {/* Top Glowing Gold Bar */}
-                <div className="absolute top-0 left-0 right-0 h-[4px] bg-gradient-to-r from-amber-400 via-orange-500 to-amber-400" />
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {filteredLineage.map((master) => (
+                <div
+                  key={master.id}
+                  onClick={() => { triggerHaptic("selection"); setSelectedLineage(master); setLineageModalTab("BIO"); }}
+                  className="group rounded-2xl bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 p-4 sm:p-5 shadow-sm hover:shadow-md hover:border-amber-400/60 dark:hover:border-amber-500/40 transition-all flex flex-col justify-between gap-3.5 cursor-pointer"
+                >
+                  <div className="flex items-start gap-3.5 sm:gap-4">
+                    <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full overflow-hidden border border-slate-200 dark:border-slate-700 shrink-0 bg-slate-100 dark:bg-slate-800">
+                      <img
+                        src={master.photo}
+                        alt={master.name}
+                        className="w-full h-full object-cover object-top"
+                      />
+                    </div>
 
-                <div className="space-y-4">
-                  
-                  {/* Header Row: Photo + Name + Role Badge */}
-                  <div className="flex items-start gap-4 sm:gap-5">
-                    
-                    {/* Portrait Photo Container */}
-                    <div className="relative shrink-0">
-                      <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full overflow-hidden bg-slate-950 p-1 border-2 border-amber-400 shadow-xl ring-4 ring-amber-500/20 group-hover:scale-105 transition-transform">
-                        <img 
-                          src={master.photo} 
-                          alt={master.name} 
-                          className="w-full h-full object-cover object-top rounded-full"
-                        />
-                      </div>
-                      <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 font-black text-[9px] uppercase font-mono whitespace-nowrap shadow-md">
+                    <div className="flex-1 min-w-0">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">
                         {isBn ? master.roleBadgeBn : master.roleBadge}
                       </span>
-                    </div>
-
-                    {/* Master Names & Hierarchy */}
-                    <div className="flex-1 min-w-0">
-                      <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white font-serif leading-snug group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-snug mt-0.5 group-hover:text-amber-700 dark:group-hover:text-amber-300 transition-colors">
                         {isBn ? master.nameBn : master.name}
                       </h3>
-                      <p className="text-xs font-bold text-amber-600 dark:text-amber-400 mt-0.5">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-1">
                         {isBn ? master.titleBn : master.titleEn}
                       </p>
-
-                      <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400 mt-2 flex-wrap font-medium">
-                        <span className="flex items-center gap-1">
-                          <MapPin size={12} className="text-amber-500 shrink-0" />
-                          <span>{isBn ? master.appearancePlaceBn : master.appearancePlace}</span>
-                        </span>
-                        <span>•</span>
-                        <span className="flex items-center gap-1">
-                          <Calendar size={12} className="text-amber-500 shrink-0" />
-                          <span>{master.appearanceDate}</span>
-                        </span>
-                      </div>
-                    </div>
-
-                  </div>
-
-                  {/* Spiritual Guru Lineage Tag */}
-                  <div className="p-2.5 rounded-xl bg-amber-500/10 dark:bg-amber-500/5 border border-amber-500/20 text-xs flex items-center gap-2">
-                    <Crown size={14} className="text-amber-500 shrink-0" />
-                    <div className="truncate">
-                      <span className="font-bold text-slate-700 dark:text-slate-300">{isBn ? "দীক্ষাগুরু:" : "Spiritual Master:"} </span>
-                      <span className="font-semibold text-amber-700 dark:text-amber-300">{isBn ? master.spiritualMasterBn : master.spiritualMaster}</span>
+                      <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
+                        {isBn ? master.appearancePlaceBn : master.appearancePlace} • {master.appearanceDate}
+                      </p>
                     </div>
                   </div>
 
-                  {/* Bio Excerpt */}
-                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3">
+                  <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-2">
                     {isBn ? master.bioBn : master.bioEn}
                   </p>
 
-                  {/* Key Portfolios Pills */}
-                  <div className="space-y-1.5">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 font-mono">
-                      {isBn ? "প্রধান দায়িত্ব ও সেবাপদ:" : "Key Portfolios & Roles:"}
+                  <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
+                    <span className="text-slate-400 dark:text-slate-500 truncate pr-2">
+                      {isBn ? master.spiritualMasterBn : master.spiritualMaster}
                     </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {(isBn ? master.keyPortfoliosBn : master.keyPortfoliosEn).slice(0, 3).map((port, idx) => (
-                        <span 
-                          key={idx}
-                          className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-[11px] font-semibold border border-slate-200 dark:border-slate-700/80"
-                        >
-                          {port}
-                        </span>
-                      ))}
-                    </div>
+                    <span className="font-semibold text-amber-700 dark:text-amber-400 inline-flex items-center gap-1 shrink-0 group-hover:translate-x-0.5 transition-transform">
+                      <span>{isBn ? "জীবনী" : "Biography"}</span>
+                      <ArrowRight size={13} />
+                    </span>
                   </div>
-
-                  {/* Divine Quote Box */}
-                  <div className="p-3 rounded-2xl bg-gradient-to-r from-amber-500/5 via-orange-500/5 to-transparent border-l-4 border-amber-500 text-xs space-y-1">
-                    <p className="italic font-serif text-slate-700 dark:text-slate-300">
-                      "{isBn ? master.quoteBn : master.quoteEn}"
-                    </p>
-                    <div className="text-[10px] font-mono text-amber-600 dark:text-amber-400 font-bold text-right">
-                      — {master.quoteSource}
-                    </div>
-                  </div>
-
                 </div>
-
-                {/* Footer Action Button to Open Full Modal */}
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                  <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
-                    {isBn ? "গ্রন্থাবলী, কীর্তি ও ভয়েস অবদান" : "Books, Achievements & VOICE Vision"}
-                  </span>
-
-                  <button
-                    onClick={() => { triggerHaptic("selection"); setSelectedLineage(master); setLineageModalTab("BIO"); }}
-                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow-md hover:scale-105 active:scale-95 transition-all cursor-pointer"
-                  >
-                    <span>{isBn ? "পূর্ণাঙ্গ জীবনী ও বিবরণ" : "Full Biography"}</span>
-                    <ArrowRight size={14} />
-                  </button>
-                </div>
-
-              </div>
-            ))}
-          </div>
-
-        </div>
-      )}
-
-      {/* ================= TAB 2: RESIDENT DEVOTEES DIRECTORY ================= */}
-      {activeViewTab === "RESIDENTS" && (
-        <div className="space-y-6">
-          
-          {/* SEARCH & FILTER CONTROL BAR */}
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
-            <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
-              
-              <div className="flex flex-col md:flex-row items-center gap-3">
-                {/* Search Input */}
-                <div className="relative flex-1 w-full">
-                  <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    placeholder={isBn ? "নাম, বিভাগ, জেলা, ইমেইল বা ফোন নম্বর দিয়ে খুঁজুন..." : "Search by name, department, district, email or phone..."}
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
-                  />
-                  {searchQuery && (
-                    <button onClick={() => setSearchQuery("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
-                      <X size={14} />
-                    </button>
-                  )}
-                </div>
-
-                {/* Department Filter Pills */}
-                <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0 scrollbar-none">
-                  <Filter size={14} className="text-slate-400 shrink-0 ml-1" />
-                  {departments.map(dept => (
-                    <button
-                      key={dept}
-                      onClick={() => setSelectedDept(dept)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                        selectedDept === dept
-                          ? "bg-amber-500 text-slate-950 shadow-xs"
-                          : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200"
-                      }`}
-                    >
-                      {dept}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Blood Group Filter */}
-                <div className="flex items-center gap-1 shrink-0">
-                  <Droplet size={14} className="text-rose-500" />
-                  <select
-                    value={selectedBlood}
-                    onChange={(e) => setSelectedBlood(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none"
-                  >
-                    {bloodGroups.map(bg => (
-                      <option key={bg} value={bg}>Blood: {bg}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
+              ))}
             </div>
           </div>
+        )}
 
-          {/* DEVOTEES PROFILES GRID (SEPARATE BOXES) */}
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-2">
-            
+        {/* ================= TAB 2: RESIDENT DEVOTEES DIRECTORY ================= */}
+        {activeViewTab === "RESIDENTS" && (
+          <div className="space-y-4">
+            {/* Compact Filter Row */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <div className="relative flex-1">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder={isBn ? "নাম, বিভাগ, জেলা বা ফোন খুঁজুন..." : "Search name, dept, phone..."}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-8 pr-8 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                />
+                {searchQuery && (
+                  <button
+                    onClick={() => setSearchQuery("")}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <select
+                  value={selectedDept}
+                  onChange={(e) => setSelectedDept(e.target.value)}
+                  className="flex-1 sm:flex-none px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none"
+                >
+                  {departments.map(dept => (
+                    <option key={dept} value={dept}>
+                      {dept === "ALL" ? (isBn ? "সকল বিভাগ" : "All Depts") : dept}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={selectedBlood}
+                  onChange={(e) => setSelectedBlood(e.target.value)}
+                  className="flex-1 sm:flex-none px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none"
+                >
+                  {bloodGroups.map(bg => (
+                    <option key={bg} value={bg}>
+                      {bg === "ALL" ? (isBn ? "সকল রক্ত" : "All Blood") : bg}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
             {filteredDevotees.length === 0 ? (
-              <div className="p-12 text-center rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
-                <User size={40} className="mx-auto text-slate-300 dark:text-slate-600" />
-                <p className="text-sm font-bold text-slate-500">
-                  {isBn ? "কোনো ভক্তের প্রোফাইল পাওয়া যায়নি।" : "No devotee profiles found matching your search."}
+              <div className="p-10 text-center rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2">
+                <User size={32} className="mx-auto text-slate-300 dark:text-slate-600" />
+                <p className="text-xs sm:text-sm font-medium text-slate-500">
+                  {isBn ? "কোনো ভক্তের প্রোফাইল পাওয়া যায়নি।" : "No devotee profiles found."}
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                {filteredDevotees.map((devotee) => (
-                  <div
-                    key={devotee.id}
-                    className="group relative flex flex-col justify-between rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm hover:shadow-xl transition-all duration-300 p-5 sm:p-6"
-                  >
-                    
-                    {/* Top Accent Stripe */}
-                    <div className="absolute top-0 left-6 right-6 h-[3px] rounded-b-full bg-gradient-to-r from-amber-500 via-orange-500 to-indigo-600" />
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {filteredDevotees.map((devotee) => {
+                  const notesCount = devotee.nectarDrops?.length || 0;
+                  const isNotesExpanded = expandedNectarId === devotee.id;
 
-                    <div className="space-y-4">
-                      
-                      {/* Header Row: Photo + Names + Role Badge */}
-                      <div className="flex items-start gap-4">
-                        
-                        {/* Photo Container with Live Upload Button */}
+                  return (
+                    <div
+                      key={devotee.id}
+                      className="rounded-2xl bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200/90 dark:border-slate-800 shadow-sm hover:shadow-md transition-all p-4 sm:p-5 space-y-3.5"
+                    >
+                      {/* Header Row */}
+                      <div className="flex items-start gap-3.5">
                         <div className="relative shrink-0">
-                          <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl overflow-hidden bg-gradient-to-tr from-amber-500 to-orange-400 p-0.5 shadow-md">
+                          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
                             {devotee.photo ? (
-                              <img 
-                                src={devotee.photo} 
-                                alt={devotee.name} 
-                                className="w-full h-full object-cover rounded-2xl bg-white dark:bg-slate-800"
+                              <img
+                                src={devotee.photo}
+                                alt={devotee.name}
+                                className="w-full h-full object-cover"
                               />
                             ) : (
-                              <div className="w-full h-full rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-amber-600 dark:text-amber-400 font-black text-xl sm:text-2xl">
+                              <div className="w-full h-full flex items-center justify-center text-slate-500 dark:text-slate-300 font-bold text-lg">
                                 {devotee.name.charAt(0)}
                               </div>
                             )}
                           </div>
 
-                          {/* Hidden File Input for Instant Photo Upload */}
                           {isAdminMode && (
-                            <label 
-                              title={isBn ? "ছবি পরিবর্তন / আপলোড করুন" : "Change / Upload Photo"}
-                              className="absolute -bottom-1.5 -right-1.5 w-6 h-6 sm:w-7 sm:h-7 rounded-xl bg-slate-900 dark:bg-slate-700 text-white flex items-center justify-center shadow-md cursor-pointer hover:scale-110 active:scale-95 transition-all border border-white dark:border-slate-800"
+                            <label
+                              title={isBn ? "ছবি পরিবর্তন করুন" : "Upload Photo"}
+                              className="absolute -bottom-1 -right-1 w-6 h-6 rounded-lg bg-slate-900 dark:bg-slate-700 text-white flex items-center justify-center shadow-sm cursor-pointer hover:scale-105 transition-transform border border-white dark:border-slate-800"
                             >
-                              <Camera size={12} className="text-amber-300" />
-                              <input 
-                                type="file" 
-                                accept="image/*" 
-                                className="hidden" 
+                              <Camera size={11} />
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
                                 onChange={(e) => handlePhotoUpload(devotee.id, e)}
                               />
                             </label>
                           )}
                         </div>
 
-                        {/* Name & Academic Meta */}
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-1 flex-wrap">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-300 font-mono font-bold text-[10px]">
-                                #{devotee.sl}
-                              </span>
-                              <span className="px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-mono font-bold text-[10px]">
-                                {devotee.roleBadge || devotee.serviceType}
-                              </span>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                                {devotee.name}
+                              </h3>
+                              {devotee.spiritualName && (
+                                <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400 truncate">
+                                  {devotee.spiritualName}
+                                </p>
+                              )}
                             </div>
 
-                            {/* Share & Admin Controls */}
-                            <div className="flex items-center gap-1">
+                            <div className="flex items-center gap-0.5 shrink-0">
                               <button
                                 onClick={() => handleShareDevotee(devotee)}
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-amber-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all"
-                                title="Share Contact Info"
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                title="Share"
                               >
-                                <Share2 size={14} />
+                                <Share2 size={13} />
                               </button>
-
                               {isAdminMode && (
                                 <>
                                   <button
@@ -1177,185 +937,156 @@ export default function DevoteeProfilesPage() {
                                       setEditingDevotee(devotee);
                                       setIsEditModalOpen(true);
                                     }}
-                                    className="p-1.5 rounded-lg text-slate-400 hover:text-blue-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all"
-                                    title="Edit Profile"
+                                    className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                    title="Edit"
                                   >
-                                    <Edit3 size={14} />
+                                    <Edit3 size={13} />
                                   </button>
-
                                   <button
                                     onClick={() => handleDeleteDevotee(devotee.id, devotee.name)}
-                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all"
-                                    title="Delete Profile"
+                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                    title="Delete"
                                   >
-                                    <Trash2 size={14} />
+                                    <Trash2 size={13} />
                                   </button>
                                 </>
                               )}
                             </div>
                           </div>
 
-                          <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white truncate mt-1">
-                            {devotee.name}
-                          </h3>
-                          {devotee.spiritualName && (
-                            <p className="text-xs font-bold text-amber-600 dark:text-amber-400 truncate">
-                              📿 {devotee.spiritualName}
-                            </p>
-                          )}
-
-                          <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                            {devotee.department} • {devotee.institute}
-                          </p>
-                        </div>
-
-                      </div>
-
-                      {/* Contact & Personal Details Info Grid */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 text-xs">
-                        <div className="flex items-center gap-2 truncate">
-                          <Phone size={13} className="text-emerald-500 shrink-0" />
-                          <a href={`tel:${devotee.phone}`} className="font-mono text-slate-700 dark:text-slate-300 hover:text-emerald-500 hover:underline truncate">
-                            {devotee.phone}
-                          </a>
-                        </div>
-
-                        <div className="flex items-center gap-2 truncate">
-                          <Mail size={13} className="text-indigo-500 shrink-0" />
-                          <a href={`mailto:${devotee.gmail}`} className="font-mono text-slate-700 dark:text-slate-300 hover:text-indigo-500 hover:underline truncate">
-                            {devotee.gmail}
-                          </a>
-                        </div>
-
-                        <div className="flex items-center gap-2 truncate">
-                          <MapPin size={13} className="text-amber-500 shrink-0" />
-                          <span className="text-slate-700 dark:text-slate-300 truncate">
-                            {devotee.address}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-2 truncate">
-                          <Droplet size={13} className="text-rose-500 shrink-0" />
-                          <span className="font-bold text-slate-700 dark:text-slate-300">
-                            Blood: <span className="text-rose-600 dark:text-rose-400 font-mono">{devotee.bloodGroup}</span>
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* NECTAR DROPS (AMRITA BINDU) SECTION */}
-                      <div className="space-y-2 pt-1">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-1.5">
-                            <Sparkles size={14} className="text-amber-500" />
-                            <span className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-300 font-mono">
-                              {isBn ? "সদ্গুণাবলী ও প্রশংসা (Nectar Drops)" : "Vaishnava Qualities & Nectar"}
+                          <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {devotee.department} • {devotee.institute}
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-medium">
+                              {devotee.roleBadge || devotee.serviceType}
                             </span>
                           </div>
-
-                          <button
-                            onClick={() => setOpenNectarFormId(openNectarFormId === devotee.id ? null : devotee.id)}
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
-                          >
-                            <Plus size={12} />
-                            <span>{isBn ? "গুণকীর্তন লিখুন" : "Add Nectar"}</span>
-                          </button>
                         </div>
+                      </div>
 
-                        {/* Expandable Nectar Input Form */}
-                        {openNectarFormId === devotee.id && (
-                          <div className="p-3 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 space-y-2.5 animate-in fade-in duration-200">
-                            <textarea
-                              rows={2}
-                              value={nectarText}
-                              onChange={(e) => setNectarText(e.target.value)}
-                              placeholder={isBn ? "ভক্তের সেবা নিষ্ঠা, নম্রতা বা স্মরণীয় সদ্গুণাবলী লিখুন..." : "Write about this devotee's humble service, dedication or sweet mood..."}
-                              className="w-full p-2.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
-                            />
+                      {/* Clean Contact & Info Strip */}
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 px-3 py-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 text-xs">
+                        <a
+                          href={`tel:${devotee.phone}`}
+                          className="font-mono text-slate-700 dark:text-slate-200 hover:text-emerald-700 dark:hover:text-emerald-400 truncate"
+                        >
+                          {devotee.phone}
+                        </a>
+                        <div className="text-right font-semibold text-rose-600 dark:text-rose-400">
+                          {devotee.bloodGroup}
+                        </div>
+                        <a
+                          href={`mailto:${devotee.gmail}`}
+                          className="text-slate-500 dark:text-slate-400 hover:underline truncate"
+                        >
+                          {devotee.gmail}
+                        </a>
+                        <div className="text-right text-slate-500 dark:text-slate-400 truncate">
+                          {devotee.address}
+                        </div>
+                      </div>
 
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <input
-                                type="text"
-                                value={nectarAuthor}
-                                onChange={(e) => setNectarAuthor(e.target.value)}
-                                placeholder={isBn ? "আপনার নাম (ঐচ্ছিক)" : "Your Name (Optional)"}
-                                className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-200 dark:border-slate-700 text-xs flex-1 min-w-[140px] focus:outline-none"
-                              />
+                      {/* Collapsible Notes Footer (hidden unless expanded) */}
+                      <div className="pt-1 flex items-center justify-between text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedNectarId(isNotesExpanded ? null : devotee.id)}
+                          className="text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 font-medium cursor-pointer"
+                        >
+                          {isNotesExpanded
+                            ? (isBn ? "মন্তব্য লুকান" : "Hide notes")
+                            : (isBn ? `প্রশংসা (${notesCount})` : `Appreciation (${notesCount})`)}
+                        </button>
 
-                              <select
-                                value={nectarTag}
-                                onChange={(e) => setNectarTag(e.target.value)}
-                                className="px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-amber-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 focus:outline-none"
-                              >
-                                {QUICK_TAGS.map(t => (
-                                  <option key={t} value={t}>{t}</option>
-                                ))}
-                              </select>
-
-                              <button
-                                onClick={() => handleAddNectarDrop(devotee.id)}
-                                className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs flex items-center gap-1 shadow-xs cursor-pointer"
-                              >
-                                <Heart size={12} />
-                                <span>{isBn ? "যুক্ত করুন" : "Submit"}</span>
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* List of Nectar Drops */}
-                        {devotee.nectarDrops && devotee.nectarDrops.length > 0 ? (
-                          <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                            {devotee.nectarDrops.map((drop) => (
-                              <div
-                                key={drop.id}
-                                className="group/drop relative p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-700/60 text-xs"
-                              >
-                                <div className="flex items-center justify-between gap-1 mb-1">
-                                  <span className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-300 font-mono text-[9px] font-bold">
-                                    🌸 {drop.tag || "সদ্গুণাবলী"}
-                                  </span>
-
-                                  <div className="flex items-center gap-1 text-[10px] text-slate-400">
-                                    <span>{drop.date}</span>
-                                    {isAdminMode && (
-                                      <button
-                                        onClick={() => handleDeleteNectarDrop(devotee.id, drop.id)}
-                                        className="opacity-0 group-hover/drop:opacity-100 text-rose-400 hover:text-rose-600 transition-opacity ml-1"
-                                        title="Delete Nectar Drop"
-                                      >
-                                        <X size={12} />
-                                      </button>
-                                    )}
-                                  </div>
-                                </div>
-
-                                <p className="text-slate-700 dark:text-slate-200 italic font-serif leading-relaxed">
-                                  "{drop.text}"
-                                </p>
-                                <div className="text-[10px] font-bold text-slate-500 dark:text-slate-400 text-right mt-0.5">
-                                  — {drop.author}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/30 text-center text-[11px] text-slate-400 italic">
-                            {isBn ? "এখনো কোনো সদ্গুণাবলী যুক্ত হয়নি। প্রথম প্রশংসা লিখুন!" : "No nectar drops yet. Be the first to appreciate this devotee!"}
-                          </div>
+                        {isNotesExpanded && (
+                          <button
+                            type="button"
+                            onClick={() => setOpenNectarFormId(openNectarFormId === devotee.id ? null : devotee.id)}
+                            className="text-amber-700 dark:text-amber-400 font-semibold hover:underline cursor-pointer"
+                          >
+                            {isBn ? "+ লিখুন" : "+ Add note"}
+                          </button>
                         )}
                       </div>
 
-                    </div>
+                      {isNotesExpanded && (
+                        <div className="space-y-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+                          {openNectarFormId === devotee.id && (
+                            <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                              <textarea
+                                rows={2}
+                                value={nectarText}
+                                onChange={(e) => setNectarText(e.target.value)}
+                                placeholder={isBn ? "ভক্তের গুণকীর্তন লিখুন..." : "Write a note of appreciation..."}
+                                className="w-full p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none"
+                              />
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <input
+                                  type="text"
+                                  value={nectarAuthor}
+                                  onChange={(e) => setNectarAuthor(e.target.value)}
+                                  placeholder={isBn ? "আপনার নাম" : "Your name"}
+                                  className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs flex-1 min-w-[120px] focus:outline-none"
+                                />
+                                <select
+                                  value={nectarTag}
+                                  onChange={(e) => setNectarTag(e.target.value)}
+                                  className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs"
+                                >
+                                  {QUICK_TAGS.map(t => (
+                                    <option key={t} value={t}>{t}</option>
+                                  ))}
+                                </select>
+                                <button
+                                  onClick={() => handleAddNectarDrop(devotee.id)}
+                                  className="px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold cursor-pointer"
+                                >
+                                  {isBn ? "সংরক্ষণ" : "Save"}
+                                </button>
+                              </div>
+                            </div>
+                          )}
 
-                  </div>
-                ))}
+                          {devotee.nectarDrops && devotee.nectarDrops.length > 0 ? (
+                            <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                              {devotee.nectarDrops.map((drop) => (
+                                <div
+                                  key={drop.id}
+                                  className="p-2 rounded-lg bg-slate-50 dark:bg-slate-800/50 text-xs flex items-start justify-between gap-2"
+                                >
+                                  <div className="min-w-0">
+                                    <p className="text-slate-700 dark:text-slate-200 leading-snug">{drop.text}</p>
+                                    <span className="text-[10px] text-slate-400">
+                                      — {drop.author} • {drop.date}
+                                    </span>
+                                  </div>
+                                  {isAdminMode && (
+                                    <button
+                                      onClick={() => handleDeleteNectarDrop(devotee.id, drop.id)}
+                                      className="text-slate-400 hover:text-rose-500 shrink-0 cursor-pointer"
+                                    >
+                                      <X size={12} />
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <p className="text-[11px] text-slate-400">
+                              {isBn ? "এখনো কোনো মন্তব্য নেই।" : "No notes yet."}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
-
           </div>
-
-        </div>
-      )}
+        )}
+      </div>
 
       {/* ================= SPIRITUAL LINEAGE DETAILED BIOGRAPHY MODAL ================= */}
       {selectedLineage && (

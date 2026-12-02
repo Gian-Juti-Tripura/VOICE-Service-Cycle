@@ -2,11 +2,10 @@ import React, { useState } from 'react';
 import { SPIRITUAL_LEADERSHIP, EXECUTIVE_LEADER, DEPARTMENTS_DATA } from '../../data/advaitaOrgData';
 import { useLanguage } from '../../context/LanguageContext';
 import { 
-  Users, 
-  Phone, ArrowLeft, CheckSquare, Megaphone, Plus
+  Phone, CheckSquare, Megaphone, Plus
 } from 'lucide-react';
 import { PostNoticeModal } from '../../components/announcements/PostNoticeModal';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 
 export const AdvaitaOrgPage: React.FC = () => {
@@ -70,74 +69,59 @@ export const AdvaitaOrgPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-8 px-4 sm:px-6 lg:px-8 transition-colors duration-300 font-sans">
-      <div className="max-w-7xl mx-auto space-y-6">
-        
-        {/* Back Button */}
-        <div className="flex items-center justify-between pb-1">
-          <Link 
-            to="/" 
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-rose-600 dark:hover:text-rose-400 hover:border-rose-500/40 shadow-xs hover:shadow-sm transition-all group shrink-0"
-          >
-            <ArrowLeft size={15} className="group-hover:-translate-x-1 transition-transform text-rose-600 dark:text-rose-400" />
-            <span>{language === 'bn' ? 'হাব হোমে ফিরে যান' : 'Back to Hub Home'}</span>
-          </Link>
-          <span className="text-[11px] font-bold text-slate-400 hidden sm:inline">
-            ADVAITA VOICE Management System • University of Chittagong
+    <div className="min-h-screen bg-transparent text-slate-900 dark:text-slate-100 py-5 sm:py-6 px-4 sm:px-6 lg:px-8 transition-colors duration-300 font-sans">
+      <div className="max-w-7xl mx-auto space-y-5">
+
+        {/* Clean Minimal Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-200/80 dark:border-slate-800">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {language === 'bn' ? 'অদ্বৈত ভয়েস পরিচালনা পরিষদ' : 'Advaita Org'}
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              {language === 'bn'
+                ? 'আধ্যাত্মিক নেতৃত্ব, সমন্বয়ক ও ১৮টি বিভাগীয় দায়িত্ব'
+                : 'Spiritual leadership, coordinator & 18 operational departments'}
+            </p>
+          </div>
+          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200/80 dark:border-slate-700 w-fit">
+            18 Departments
           </span>
         </div>
 
-        {/* Hero Banner */}
-        <div className="relative overflow-hidden rounded-3xl p-6 sm:p-8 bg-gradient-to-r from-rose-700 via-pink-700 to-rose-900 text-white shadow-xl">
-          <div className="relative z-10 space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-xs font-bold backdrop-blur-md">
-              <Users size={13} />
-              <span>Advaita VOICE Official Hierarchy &amp; Management Board</span>
-            </div>
-            <h1 className="text-2xl sm:text-4xl font-black tracking-tight">
-              {language === 'bn' ? 'অদ্বৈত ভয়েস পরিচালনা পরিষদ ও সকল বিভাগ' : 'ADVAITA VOICE Management System'}
-            </h1>
-            <p className="text-xs sm:text-sm text-rose-100 max-w-3xl leading-relaxed">
-              {language === 'bn'
-                ? 'চট্টগ্রাম বিশ্ববিদ্যালয় শাখার আধ্যাত্মিক নেতৃত্ব, সার্বিক সমন্বয়ক ও ১৮টি বিভাগীয় দায়িত্বপ্রাপ্ত সেবকদের পূর্ণাঙ্গ পরিচালনা চার্ট।'
-                : 'Spiritual leadership, overall coordinator, and the authentic 3-branch operational hierarchy of all 18 departments.'}
-            </p>
-          </div>
-        </div>
-
         {/* Navigation Tabs */}
-        <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap">
           <button
             onClick={() => setActiveTab('ORG_TREE')}
-            className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               activeTab === 'ORG_TREE' 
-                ? 'bg-rose-600 text-white shadow-md' 
-                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 border border-slate-200 dark:border-slate-800'
+                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs' 
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
             }`}
           >
-            {language === 'bn' ? '🌳 সম্পূর্ণ পরিচালনা চার্ট (Org Tree)' : '🌳 Full Management Chart (Org Tree)'}
+            {language === 'bn' ? 'পরিচালনা চার্ট' : 'Management Chart'}
           </button>
 
           <button
             onClick={() => setActiveTab('STUDY_CARE')}
-            className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               activeTab === 'STUDY_CARE' 
-                ? 'bg-blue-600 text-white shadow-md' 
-                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 border border-slate-200 dark:border-slate-800'
+                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs' 
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
             }`}
           >
-            {language === 'bn' ? '🎓 স্টাডি কেয়ার বোর্ড (জ্ঞান ও প্রান্ত)' : '🎓 Study Care Board (Gian & Pranto)'}
+            {language === 'bn' ? 'স্টাডি কেয়ার বোর্ড' : 'Study Care Board'}
           </button>
 
           <button
             onClick={() => setActiveTab('ALL_DEPTS')}
-            className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               activeTab === 'ALL_DEPTS' 
-                ? 'bg-emerald-600 text-white shadow-md' 
-                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 border border-slate-200 dark:border-slate-800'
+                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs' 
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
             }`}
           >
-            {language === 'bn' ? '📋 ১৮টি বিভাগীয় তালিকা (18 Depts)' : '📋 All 18 Department Cards'}
+            {language === 'bn' ? '১৮টি বিভাগ' : 'All 18 Departments'}
           </button>
         </div>
 

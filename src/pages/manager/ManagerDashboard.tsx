@@ -312,52 +312,50 @@ const ManagerDashboard: React.FC = () => {
 
       {/* Emergency Notice Banner when active or present members <= 6 */}
       {isEmergencyNoticeActive && presentDevotees.length > 0 && (
-        <div className="mb-8 p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-amber-500/15 via-rose-500/10 to-primary-500/10 border border-amber-500/30 dark:border-amber-400/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 backdrop-blur-md shadow-xs animate-fade-in">
+        <div className="mb-6 p-4 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-300/70 dark:border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-              <ShieldAlert size={22} className="animate-pulse" />
+            <div className="w-9 h-9 rounded-lg bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <ShieldAlert size={18} />
             </div>
             <div>
-              <h4 className="text-sm font-black text-slate-900 dark:text-slate-100">
+              <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                 {language === 'bn' 
                   ? `আশ্রমে বর্তমানে ${presentDevotees.length} জন ভক্ত উপস্থিত (${absentCount} জন অনুপস্থিত)`
-                  : `Currently ${presentDevotees.length} Devotees Present in Ashram (${absentCount} Absent)`}
+                  : `Currently ${presentDevotees.length} Devotees Present (${absentCount} Absent)`}
               </h4>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
                 {language === 'bn'
-                  ? 'স্বাভাবিক রোস্টারে কিছু সেবা বাদ পড়েছে। সকল ১২টি সেবা দায়িত্বের কাঠিন্য (Difficulty Level) অনুযায়ী সবার মাঝে সুষমভাবে বণ্টন করতে জরুরী চার্ট ব্যবহার করুন।'
-                  : 'In standard rotation, some services are left unassigned. Use the Emergency Chart to distribute all 12 services equally by difficulty level.'}
+                  ? 'সকল ১২টি সেবা সমানভাবে বণ্টন করতে জরুরী চার্ট ব্যবহার করুন।'
+                  : 'Use the Emergency Chart to balance all 12 services across present devotees.'}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-            <Link
-              to="/manager/emergency"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold transition-all shadow-xs"
-            >
-              <span>{language === 'bn' ? '১২টি সেবার সুষম জরুরী চার্ট খুলুন' : 'Open 12-Service Emergency Chart'}</span>
-              <ArrowRight size={14} />
-            </Link>
-          </div>
+          <Link
+            to="/manager/emergency"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-semibold transition-colors shrink-0 self-end sm:self-auto"
+          >
+            <span>{language === 'bn' ? 'জরুরী চার্ট খুলুন' : 'Open Emergency Chart'}</span>
+            <ArrowRight size={13} />
+          </Link>
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-        <div className="glass-card flex flex-col items-center justify-center p-6">
-          <span className="text-4xl font-extrabold text-slate-800 dark:text-slate-100">{members.length}</span>
-          <span className="text-sm font-medium text-slate-500 dark:text-slate-400 mt-2 uppercase tracking-wide">{t('manager.totalMembers') || 'Total Members'}</span>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5 mb-6">
+        <div className="rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col items-center justify-center p-4 sm:p-6 text-center">
+          <span className="text-3xl sm:text-4xl font-extrabold text-slate-800 dark:text-slate-100">{members.length}</span>
+          <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1.5 uppercase tracking-wide">{t('manager.totalMembers') || 'Total Members'}</span>
         </div>
-        <div className="glass-card flex flex-col items-center justify-center p-6">
-          <span className="text-4xl font-extrabold text-emerald-500 dark:text-emerald-400">{activeCount}</span>
-          <span className="text-sm font-medium text-slate-500 dark:text-slate-400 mt-2 uppercase tracking-wide">{t('manager.activeServices') || 'Active'}</span>
+        <div className="rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col items-center justify-center p-4 sm:p-6 text-center">
+          <span className="text-3xl sm:text-4xl font-extrabold text-emerald-500 dark:text-emerald-400">{activeCount}</span>
+          <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1.5 uppercase tracking-wide">{t('manager.activeServices') || 'Active'}</span>
         </div>
-        <div className="glass-card flex flex-col items-center justify-center p-6">
-          <span className="text-4xl font-extrabold text-rose-500 dark:text-rose-400">{absentCount}</span>
-          <span className="text-sm font-medium text-slate-500 dark:text-slate-400 mt-2 uppercase tracking-wide">{t('manager.absentServices') || 'Absent'}</span>
+        <div className="rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col items-center justify-center p-4 sm:p-6 text-center">
+          <span className="text-3xl sm:text-4xl font-extrabold text-rose-500 dark:text-rose-400">{absentCount}</span>
+          <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1.5 uppercase tracking-wide">{t('manager.absentServices') || 'Absent'}</span>
         </div>
-        <div className="glass-card flex flex-col items-center justify-center p-6">
-          <span className="text-4xl font-extrabold text-amber-500 dark:text-amber-400">{replacementCount}</span>
-          <span className="text-sm font-medium text-slate-500 dark:text-slate-400 mt-2 uppercase tracking-wide">{t('manager.replacementServices') || 'Replacement'}</span>
+        <div className="rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 shadow-sm flex flex-col items-center justify-center p-4 sm:p-6 text-center">
+          <span className="text-3xl sm:text-4xl font-extrabold text-amber-500 dark:text-amber-400">{replacementCount}</span>
+          <span className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 mt-1.5 uppercase tracking-wide">{t('manager.replacementServices') || 'Replacement'}</span>
         </div>
       </div>
 

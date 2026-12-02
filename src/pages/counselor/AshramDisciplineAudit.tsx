@@ -3,12 +3,12 @@ import { Link } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { 
-  ArrowLeft, Calendar, Check, Copy, 
+  Calendar, Check, Copy, 
   ChevronLeft, ChevronRight, 
-  Moon, Sun, X, Send,
+  Moon, Sun, X, Send, Share2,
   History, Award,
   Download, Shield, Eye, ExternalLink, Key, UserCheck,
-  RefreshCw, Clock, AlertTriangle
+  RefreshCw, Clock
 } from 'lucide-react';
 import { supabase } from '../../supabase/supabaseClient';
 import { 
@@ -97,7 +97,16 @@ interface MonthlyDevoteeStats {
   verdictLabelBn: string;
 }
 
-export const AshramDisciplineAudit: React.FC = () => {
+const formatCurrentClockTime = (): string => {
+  const now = new Date();
+  const hours = now.getHours() % 12 || 12;
+  const minutes = now.getMinutes();
+  const minStr = minutes < 10 ? '0' + minutes : String(minutes);
+  const ampm = now.getHours() >= 12 ? 'PM' : 'AM';
+  return `${String(hours).padStart(2, '0')}:${minStr} ${ampm}`;
+};
+
+export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const { language } = useLanguage();
   const { user, role: authRole, logout } = useAuth();
   const isBn = language === 'bn';
@@ -127,17 +136,61 @@ export const AshramDisciplineAudit: React.FC = () => {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [previewReport, setPreviewReport] = useState<{ title: string; content: string } | null>(null);
 
-  // Sanga Night Mode customizable observation & reporting times
+  // Sanga Auto Date/Time mode + customizable observation & reporting times (Morning & Night)
+  const [isAutoDateTime, setIsAutoDateTime] = useState<boolean>(true);
   const [nightVoiceObserved, setNightVoiceObserved] = useState<string>('10:00 PM');
   const [nightLotusObserved, setNightLotusObserved] = useState<string>('11:00 PM');
-  const [nightReportingTime, setNightReportingTime] = useState<string>(() => {
-    const now = new Date();
-    let hours = now.getHours() % 12 || 12;
-    let minutes = now.getMinutes();
-    const minStr = minutes < 10 ? '0' + minutes : String(minutes);
-    const ampm = now.getHours() >= 12 ? 'PM' : 'AM';
-    return `${String(hours).padStart(2, '0')}:${minStr} ${ampm}`;
-  });
+  const [nightReportingTime, setNightReportingTime] = useState<string>(() => formatCurrentClockTime());
+  const [morningVoiceObserved, setMorningVoiceObserved] = useState<string>('04:30 AM');
+  const [morningLotusObserved, setMorningLotusObserved] = useState<string>('05:00 AM');
+  const [morningReportingTime, setMorningReportingTime] = useState<string>(() => formatCurrentClockTime());
+  const [copiedJustNow, setCopiedJustNow] = useState<boolean>(false);
+
+  // Clean Sanga Time Picker modal state (replaces window.prompt)
+  const [timePickerTarget, setTimePickerTarget] = useState<{
+    key: 'night_rep' | 'night_voice' | 'night_lotus' | 'morning_rep' | 'morning_voice' | 'morning_lotus';
+    label: string;
+    hour: string;
+    minute: string;
+    ampm: 'AM' | 'PM';
+  } | null>(null);
+
+  const openSangaTimePicker = (
+    key: 'night_rep' | 'night_voice' | 'night_lotus' | 'morning_rep' | 'morning_voice' | 'morning_lotus',
+    label: string,
+    currentValue: string,
+  ) => {
+    const match = currentValue.match(/(\d+):(\d+)\s*(AM|PM)/i);
+    const hour = match ? match[1].padStart(2, '0') : '10';
+    const minute = match ? match[2].padStart(2, '0') : '00';
+    const ampm = match && match[3].toUpperCase() === 'AM' ? 'AM' : 'PM';
+    setTimePickerTarget({ key, label, hour, minute, ampm });
+  };
+
+  const applySangaTimePicker = () => {
+    if (!timePickerTarget) return;
+    const formatted = `${timePickerTarget.hour}:${timePickerTarget.minute} ${timePickerTarget.ampm}`;
+    if (timePickerTarget.key === 'night_rep') setNightReportingTime(formatted);
+    else if (timePickerTarget.key === 'night_voice') setNightVoiceObserved(formatted);
+    else if (timePickerTarget.key === 'night_lotus') setNightLotusObserved(formatted);
+    else if (timePickerTarget.key === 'morning_rep') setMorningReportingTime(formatted);
+    else if (timePickerTarget.key === 'morning_voice') setMorningVoiceObserved(formatted);
+    else if (timePickerTarget.key === 'morning_lotus') setMorningLotusObserved(formatted);
+    setTimePickerTarget(null);
+  };
+
+  const toggleAutoDateTime = () => {
+    const next = !isAutoDateTime;
+    setIsAutoDateTime(next);
+    if (next) {
+      const now = new Date();
+      setSelectedDate(now);
+      const clock = formatCurrentClockTime();
+      setNightReportingTime(clock);
+      setMorningReportingTime(clock);
+    }
+    triggerHaptic('selection');
+  };
 
   const currentUserEmail = user?.email?.toLowerCase().trim();
   const isMaster = isMasterAdmin(currentUserEmail);
@@ -291,20 +344,6 @@ export const AshramDisciplineAudit: React.FC = () => {
       return fallback || String(dateInput);
     }
   };
-
-  const dateFormatted = safeFormatDate(selectedDate, { 
-    weekday: 'long', 
-    day: 'numeric', 
-    month: 'long', 
-    year: 'numeric' 
-  });
-
-  const dateFormattedShort = safeFormatDate(selectedDate, { 
-    weekday: 'short', 
-    day: 'numeric', 
-    month: 'short', 
-    year: 'numeric' 
-  });
 
   const formatReasonText = (reason?: string, bn = isBn) => {
     if (!reason) return bn ? 'ছুটি / অনুপস্থিত' : 'On Leave';
@@ -583,98 +622,55 @@ export const AshramDisciplineAudit: React.FC = () => {
     return text;
   };
 
-  // Morning Program WhatsApp Report Generator
+  // Morning Program WhatsApp Report Generator (styled in Sanga's concise format)
   const generateMorningProgramReport = (): string => {
     const voiceStudents = students.filter(s => s.group === 'VOICE');
     const lotusStudents = students.filter(s => s.group === 'LOTUS');
 
-    const voiceOnTime: string[] = [];
-    const voiceLate: string[] = [];
-    const voiceAbsent: string[] = [];
+    const d = selectedDate;
+    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const dateLine = `${d.getDate()} ${months[d.getMonth()]}, ${d.getFullYear()} ( ${dayNames[d.getDay()]} )`;
+    const repTime = morningReportingTime || formatCurrentClockTime();
+    const vObs = morningVoiceObserved || '04:30 AM';
+    const lObs = morningLotusObserved || '05:00 AM';
 
-    const lotusOnTime: string[] = [];
-    const lotusLate: string[] = [];
-    const lotusAbsent: string[] = [];
-
-    voiceStudents.forEach(s => {
-      const entry = getEntry(s.id);
-      const name = cleanName(s.name);
-      if (entry.isAbsent) {
-        voiceAbsent.push(`*${name}* — ${formatReasonText(entry.absenceReason, isBn)}`);
-      } else if (entry.morningProgramOnTime) {
-        voiceOnTime.push(name);
-      } else {
-        const lateMins = entry.mpLateMinutes ? ` (+${entry.mpLateMinutes} মি.)` : '';
-        const r = entry.reason ? ` — ${formatReasonText(entry.reason, isBn)}` : '';
-        voiceLate.push(`*${name}*${lateMins}${r}`);
-      }
-    });
-
-    lotusStudents.forEach(s => {
-      const entry = getEntry(s.id);
-      const name = cleanName(s.name);
-      if (entry.isAbsent) {
-        lotusAbsent.push(`*${name}* — ${formatReasonText(entry.absenceReason, isBn)}`);
-      } else if (entry.morningProgramOnTime) {
-        lotusOnTime.push(name);
-      } else {
-        const lateMins = entry.mpLateMinutes ? ` (+${entry.mpLateMinutes} মি.)` : '';
-        const r = entry.reason ? ` — ${formatReasonText(entry.reason, isBn)}` : '';
-        lotusLate.push(`*${name}*${lateMins}${r}`);
-      }
-    });
-
-    const totalOnTime = voiceOnTime.length + lotusOnTime.length;
-    const totalDevotees = students.length;
-
-    let report = `🌅 *ADVAITA VOICE — MORNING PROGRAM REPORT* 🌅\n`;
-    report += `📅 *Date:* ${dateFormatted}\n`;
-    report += `📊 *Attendance:* ${totalOnTime}/${totalDevotees} On-Time${(voiceAbsent.length + lotusAbsent.length) > 0 ? ` • ${voiceAbsent.length + lotusAbsent.length} on Leave` : ''}\n`;
-    report += `───────────────────────────\n`;
-
-    report += `🌟 *1. VOICE GROUP* _(MP: ≤ 4:30 AM | Class: 7:00 AM)_\n\n`;
-    report += `✅ *Completed On-Time (${voiceOnTime.length}/${voiceStudents.length}):*\n`;
-    voiceOnTime.forEach((name, i) => {
-      report += `   ${i + 1}. ${name}\n`;
-    });
-
-    if (voiceLate.length > 0) {
-      report += `\n⚠️ *Late to Morning Program (${voiceLate.length}):*\n`;
-      voiceLate.forEach((item, i) => {
-        report += `   ${i + 1}. ❌ ${item}\n`;
+    const formatMorningList = (list: StudentDisciplineRecord[]) => {
+      let block = '';
+      list.forEach(s => {
+        const entry = getEntry(s.id);
+        const name = cleanName(s.name).endsWith('Prabhu') ? cleanName(s.name) : `${cleanName(s.name)} Prabhu`;
+        if (entry.isAbsent) {
+          const reason = entry.absenceReason ? ` (${formatReasonText(entry.absenceReason, isBn)})` : '';
+          block += `*•${name}:* Absent${reason}.\n`;
+        } else if (entry.morningProgramOnTime) {
+          const notes: string[] = [];
+          if (!entry.mangalaratiAttended) notes.push('No MA');
+          if (!entry.morningClassAttended) notes.push('No Class');
+          const suffix = notes.length > 0 ? ` (${notes.join(', ')})` : '';
+          block += `*•${name}:* On Time${suffix}.\n`;
+        } else {
+          const late = entry.mpLateMinutes ? `${entry.mpLateMinutes}m late` : 'Late';
+          const r = entry.reason ? ` — ${formatReasonText(entry.reason, isBn)}` : '';
+          block += `*•${name}:* Late (${late}${r}).\n`;
+        }
       });
-    }
+      return block;
+    };
 
-    if (voiceAbsent.length > 0) {
-      report += `\n🕊️ *On Leave / Absent (${voiceAbsent.length}):*\n`;
-      voiceAbsent.forEach((item, i) => {
-        report += `   ${i + 1}. ${item}\n`;
-      });
-    }
+    const totalOnTime = students.filter(s => {
+      const e = getEntry(s.id);
+      return !e.isAbsent && e.morningProgramOnTime;
+    }).length;
 
-    report += `───────────────────────────\n`;
-    report += `🪷 *2. LOTUS GROUP* _(MP: ≤ 5:00 AM | Class: 7:00 AM)_\n\n`;
-    report += `✅ *Completed On-Time (${lotusOnTime.length}/${lotusStudents.length}):*\n`;
-    lotusOnTime.forEach((name, i) => {
-      report += `   ${i + 1}. ${name}\n`;
-    });
-
-    if (lotusLate.length > 0) {
-      report += `\n⚠️ *Late to Morning Program (${lotusLate.length}):*\n`;
-      lotusLate.forEach((item, i) => {
-        report += `   ${i + 1}. ❌ ${item}\n`;
-      });
-    }
-
-    if (lotusAbsent.length > 0) {
-      report += `\n🕊️ *On Leave / Absent (${lotusAbsent.length}):*\n`;
-      lotusAbsent.forEach((item, i) => {
-        report += `   ${i + 1}. ${item}\n`;
-      });
-    }
-
-    report += `───────────────────────────\n`;
-    report += `🙏 *Reported by:* Morning Program Incharge (Advaita VOICE)\n`;
+    let report = `*Morning Program Report*\n\n`;
+    report += `Date: ${dateLine}\n`;
+    report += `Reporting Time: ${repTime}.\n`;
+    report += `On Time: ${totalOnTime}/${students.length}\n\n`;
+    report += `*𝒱𝑜𝒾𝒸𝑒 𝒟𝑒𝓋𝑜𝓉𝑒𝑒𝓈* (Observed at ${vObs})\n\n`;
+    report += formatMorningList(voiceStudents);
+    report += `\n*𝐿𝑜𝓉𝓊𝓈 𝒟𝑒𝓋𝑜𝓉𝑒𝑒𝓈* (Observed at ${lObs})\n\n`;
+    report += formatMorningList(lotusStudents);
     return report;
   };
 
@@ -804,14 +800,32 @@ export const AshramDisciplineAudit: React.FC = () => {
   };
 
   // Actions
+  const getActiveReportText = () =>
+    auditMode === 'NIGHT' ? generateSangaNightReport() : generateMorningProgramReport();
+
   const handleSendWhatsApp = () => {
-    const text = auditMode === 'NIGHT' ? generateSangaNightReport() : generateMorningProgramReport();
-    shareToWhatsAppOrSystem({ text });
+    shareToWhatsAppOrSystem({ text: getActiveReportText() });
+  };
+
+  const handleShareNative = async () => {
+    const text = getActiveReportText();
+    const title = auditMode === 'NIGHT' ? 'Night Status Report' : 'Morning Program Report';
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title, text });
+        return;
+      } catch {
+        // Fallback to system/WhatsApp share helper
+      }
+    }
+    shareToWhatsAppOrSystem({ title, text });
   };
 
   const handleCopyReport = () => {
-    const text = auditMode === 'NIGHT' ? generateSangaNightReport() : generateMorningProgramReport();
+    const text = getActiveReportText();
     navigator.clipboard.writeText(text).then(() => {
+      setCopiedJustNow(true);
+      setTimeout(() => setCopiedJustNow(false), 1600);
       toast.success(isBn ? 'রিপোর্ট কপি হয়েছে!' : 'Report copied to clipboard!');
       triggerHaptic('success');
     });
@@ -845,1097 +859,637 @@ export const AshramDisciplineAudit: React.FC = () => {
   const voiceStudents = students.filter(s => s.group === 'VOICE');
   const lotusStudents = students.filter(s => s.group === 'LOTUS');
 
-  return (
-    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-4 sm:py-6 px-3 sm:px-6">
-      <div className="max-w-4xl mx-auto space-y-4">
-        
-        {/* ===================== TOP HEADER & NAVIGATION BAR ===================== */}
-        <header className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-2.5 sm:p-3.5 shadow-sm flex items-center justify-between gap-2 flex-wrap">
-          {/* Left: Back button & Title */}
-          <div className="flex items-center gap-2">
-            <Link
-              to="/"
-              className="p-1.5 sm:px-2.5 sm:py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer shrink-0"
-              title="Back to Hub Home"
+  const metaDateLabel = `${selectedDate.getDate()} ${selectedDate.toLocaleString('en-US', { month: 'short' })}, ${selectedDate.getFullYear()}`;
+  const metaDayLabel = selectedDate.toLocaleString('en-US', { weekday: 'long' });
+  const activeRepTime = auditMode === 'NIGHT' ? nightReportingTime : morningReportingTime;
+
+  const renderSangaDevoteeGroup = (
+    groupTitle: string,
+    list: StudentDisciplineRecord[],
+    observedTime: string,
+    obsKey: 'night_voice' | 'night_lotus' | 'morning_voice' | 'morning_lotus',
+    curfewHint: string
+  ) => (
+    <section className="space-y-2.5">
+      {/* Section Header styled faithfully after sanga.html (.section-header + .obs-touch-badge) */}
+      <div className="flex items-center justify-between gap-2 pb-1.5 border-b-2 border-[#25d366]">
+        <div className="flex items-baseline gap-2 min-w-0">
+          <h3 className="text-[15px] font-bold text-[#075e54] dark:text-[#25d366] tracking-tight truncate">
+            {groupTitle}
+          </h3>
+          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 shrink-0">
+            {list.length} {isBn ? 'জন' : 'devotees'} • {curfewHint}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={() =>
+            openSangaTimePicker(
+              obsKey,
+              isBn ? `${groupTitle} পর্যবেক্ষণ সময়` : `${groupTitle} Observed Time`,
+              observedTime
+            )
+          }
+          className="px-2.5 py-1 rounded-lg bg-[#e8f5e9] dark:bg-emerald-950/60 hover:bg-[#d7eedb] dark:hover:bg-emerald-900/60 border border-[#c8e6c9] dark:border-emerald-800/70 text-[#075e54] dark:text-[#25d366] text-xs font-semibold transition cursor-pointer shrink-0 flex items-center gap-1"
+          title={isBn ? 'সময় পরিবর্তন করতে ট্যাপ করুন' : 'Tap to change observed time'}
+        >
+          <span>Observed:</span>
+          <span className="font-bold">{observedTime}</span>
+        </button>
+      </div>
+
+      {/* Compact sanga.html Devotee Cards */}
+      <div className="space-y-2">
+        {list.map((student, idx) => {
+          const entry = getEntry(student.id);
+          const strikes = devoteeStrikesMap[student.id]?.strikes ?? student.monthlyStrikes;
+          const isNight = auditMode === 'NIGHT';
+          const isOnTime = isNight ? (!entry.isAbsent && entry.sleptOnTime) : (!entry.isAbsent && entry.morningProgramOnTime);
+          const isLate = !entry.isAbsent && (isNight ? !entry.sleptOnTime : !entry.morningProgramOnTime);
+          const lateMinutes = isNight ? entry.bedLateMinutes : entry.mpLateMinutes;
+          const lateReasons = isNight ? NIGHT_LATE_REASONS : MORNING_LATE_REASONS;
+
+          return (
+            <div
+              key={student.id}
+              className="rounded-[10px] border border-[#e0e0e0] dark:border-slate-700/80 bg-[#fafafa] dark:bg-slate-800/40 p-2.5 sm:p-3 transition-colors space-y-2"
             >
-              <ArrowLeft size={14} className="text-amber-500" />
-              <span className="hidden sm:inline">হোম</span>
-            </Link>
-            
-            <div className="min-w-0">
-              <h1 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white tracking-tight flex items-center gap-1 truncate">
-                <span>Advaita VOICE</span>
-                <span className="text-amber-500 text-xs">•</span>
-                <span className="text-slate-500 dark:text-slate-400 font-semibold truncate">Discipline</span>
-              </h1>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                {/* Devotee Name & Subtle Meta */}
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-5 h-5 rounded-full bg-[#075e54]/10 dark:bg-[#25d366]/15 text-[#075e54] dark:text-[#25d366] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+                    {idx + 1}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[14px] sm:text-[15px] font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        {student.name}
+                      </span>
+                      <span
+                        className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
+                          strikes === 0
+                            ? 'bg-emerald-50 dark:bg-emerald-950/50 text-[#075e54] dark:text-[#25d366]'
+                            : strikes <= 2
+                              ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
+                              : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
+                        }`}
+                      >
+                        {strikes} {isBn ? 'স্ট্রাইক' : strikes === 1 ? 'strike' : 'strikes'}
+                      </span>
+                      {canEditGroup && (
+                        <select
+                          value={student.group}
+                          onChange={(e) => {
+                            handleUpdateDevoteeGroup(student.id, e.target.value as GroupType);
+                            triggerHaptic('medium');
+                          }}
+                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 cursor-pointer focus:outline-none"
+                          title="Change Group"
+                        >
+                          <option value="VOICE">VOICE</option>
+                          <option value="LOTUS">LOTUS</option>
+                        </select>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Sanga 3-State Highlighted Selector Slot (.wheel-slot-highlight vibe) */}
+                <div className="grid grid-cols-3 bg-white dark:bg-slate-900 border border-[#d8dfe5] dark:border-slate-700 rounded-lg p-0.5 gap-0.5 shrink-0 w-full sm:w-auto sm:min-w-[235px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isNight) {
+                        updateEntry(student.id, { sleptOnTime: true, isAbsent: false, bedLateMinutes: 0 });
+                      } else {
+                        updateEntry(student.id, { morningProgramOnTime: true, isAbsent: false, mpLateMinutes: 0 });
+                      }
+                      triggerHaptic('light');
+                    }}
+                    className={`px-2 py-1.5 rounded-[6px] text-[12px] transition text-center cursor-pointer truncate ${
+                      isOnTime
+                        ? 'bg-[#25d366]/15 dark:bg-[#25d366]/20 border border-[#25d366] text-[#075e54] dark:text-[#25d366] font-bold shadow-[inset_0_0_0_1px_rgba(37,211,102,0.18)]'
+                        : 'border border-transparent text-slate-500 dark:text-slate-400 font-medium hover:text-slate-800 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    {isNight ? 'In bed' : (isBn ? 'অন-টাইম' : 'On Time')}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isNight) {
+                        updateEntry(student.id, { isAbsent: true, sleptOnTime: true, absenceReason: entry.absenceReason || 'Home Leave' });
+                      } else {
+                        updateEntry(student.id, { isAbsent: true, absenceReason: entry.absenceReason || 'Home Leave' });
+                      }
+                      triggerHaptic('light');
+                    }}
+                    className={`px-2 py-1.5 rounded-[6px] text-[12px] transition text-center cursor-pointer truncate ${
+                      entry.isAbsent
+                        ? 'bg-sky-500/15 border border-sky-500/70 text-sky-800 dark:text-sky-300 font-bold'
+                        : 'border border-transparent text-slate-500 dark:text-slate-400 font-medium hover:text-slate-800 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    {isNight ? 'Absent' : (isBn ? 'ছুটি' : 'Absent')}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isNight) {
+                        updateEntry(student.id, { sleptOnTime: false, isAbsent: false, bedLateMinutes: entry.bedLateMinutes || 15, reason: entry.reason || NIGHT_LATE_REASONS[0] });
+                      } else {
+                        updateEntry(student.id, { morningProgramOnTime: false, isAbsent: false, mpLateMinutes: entry.mpLateMinutes || 15 });
+                      }
+                      triggerHaptic('warning');
+                    }}
+                    className={`px-2 py-1.5 rounded-[6px] text-[12px] transition text-center cursor-pointer truncate ${
+                      isLate
+                        ? 'bg-rose-500/12 border border-rose-500/70 text-rose-700 dark:text-rose-300 font-bold'
+                        : 'border border-transparent text-slate-500 dark:text-slate-400 font-medium hover:text-slate-800 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    {isNight ? 'Not In bed' : (isBn ? 'দেরি' : 'Late')}
+                    {isLate && lateMinutes ? (
+                      <span className="ml-1 text-[10px] font-mono opacity-80">+{lateMinutes}m</span>
+                    ) : null}
+                  </button>
+                </div>
+              </div>
+
+              {/* Clean Morning Sadhana Inline Checkboxes (matching sanga emerald palette) */}
+              {!isNight && !entry.isAbsent && (
+                <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-700/60 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider shrink-0 mr-0.5">
+                    {isBn ? 'সাধনা:' : 'Sadhana:'}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateEntry(student.id, { mangalaratiAttended: !entry.mangalaratiAttended });
+                      triggerHaptic('light');
+                    }}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border transition flex items-center gap-1 shrink-0 cursor-pointer ${
+                      entry.mangalaratiAttended
+                        ? 'bg-[#25d366]/12 border-[#25d366]/50 text-[#075e54] dark:text-[#25d366]'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 line-through'
+                    }`}
+                  >
+                    <span>{isBn ? 'মঙ্গল আরতি' : 'Mangalarati'}</span>
+                    {entry.mangalaratiAttended && <Check size={11} className="stroke-[2.5]" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateEntry(student.id, { morningClassAttended: !entry.morningClassAttended });
+                      triggerHaptic('light');
+                    }}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border transition flex items-center gap-1 shrink-0 cursor-pointer ${
+                      entry.morningClassAttended
+                        ? 'bg-[#25d366]/12 border-[#25d366]/50 text-[#075e54] dark:text-[#25d366]'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 line-through'
+                    }`}
+                  >
+                    <span>{isBn ? 'ভাগবত ক্লাস' : 'SB Class'}</span>
+                    {entry.morningClassAttended && <Check size={11} className="stroke-[2.5]" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateEntry(student.id, { wokeUpOnTime: !entry.wokeUpOnTime });
+                      triggerHaptic('light');
+                    }}
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border transition flex items-center gap-1 shrink-0 cursor-pointer ${
+                      entry.wokeUpOnTime
+                        ? 'bg-[#25d366]/12 border-[#25d366]/50 text-[#075e54] dark:text-[#25d366]'
+                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 line-through'
+                    }`}
+                  >
+                    <span>{isBn ? 'জাগরণ ৪টা' : 'Wake 4 AM'}</span>
+                    {entry.wokeUpOnTime && <Check size={11} className="stroke-[2.5]" />}
+                  </button>
+                </div>
+              )}
+
+              {/* Smooth Reason Box (.reason-box.open) when Late / Not In bed */}
+              {isLate && (
+                <div className="pt-2 border-t border-rose-200/70 dark:border-rose-900/40 flex flex-col sm:flex-row sm:items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Clock size={12} className="text-rose-500 shrink-0" />
+                    <input
+                      type="number"
+                      min="1"
+                      max="360"
+                      value={lateMinutes ?? ''}
+                      placeholder="15"
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const val = raw === '' ? undefined : parseInt(raw, 10);
+                        const cleaned = isNaN(val as number) ? undefined : val;
+                        updateEntry(student.id, isNight ? { bedLateMinutes: cleaned } : { mpLateMinutes: cleaned });
+                      }}
+                      className="w-12 px-1.5 py-1 text-center font-semibold text-xs rounded-md bg-white dark:bg-slate-900 border border-[#cfd8dc] dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#075e54]"
+                    />
+                    <span className="text-[11px] text-slate-500">m</span>
+
+                    <select
+                      value={lateMinutes ?? ''}
+                      onChange={(e) => {
+                        const val = e.target.value ? parseInt(e.target.value, 10) : undefined;
+                        updateEntry(student.id, isNight ? { bedLateMinutes: val } : { mpLateMinutes: val });
+                        triggerHaptic('light');
+                      }}
+                      className="px-1.5 py-1 text-xs rounded-md bg-white dark:bg-slate-900 border border-[#cfd8dc] dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer focus:outline-none focus:border-[#075e54]"
+                    >
+                      <option value="">+min</option>
+                      <option value="5">+5m</option>
+                      <option value="10">+10m</option>
+                      <option value="15">+15m</option>
+                      <option value="20">+20m</option>
+                      <option value="25">+25m</option>
+                      <option value="30">+30m</option>
+                      <option value="45">+45m</option>
+                      <option value="60">+60m</option>
+                      <option value="90">+90m</option>
+                      <option value="120">+120m</option>
+                    </select>
+                  </div>
+
+                  <select
+                    value={lateReasons.includes(entry.reason || '') ? (entry.reason || '') : ''}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        updateEntry(student.id, { reason: e.target.value });
+                        triggerHaptic('light');
+                      }
+                    }}
+                    className="px-2 py-1 text-xs rounded-md bg-white dark:bg-slate-900 border border-[#cfd8dc] dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer focus:outline-none focus:border-[#075e54] sm:max-w-[165px]"
+                  >
+                    <option value="">{isBn ? 'কারণ বাছুন' : 'Reason...'}</option>
+                    {lateReasons.map(r => (
+                      <option key={r} value={r}>{r}</option>
+                    ))}
+                  </select>
+
+                  <input
+                    type="text"
+                    value={entry.reason || ''}
+                    placeholder={isBn ? 'কারণ লিখুন...' : 'Reason for late / exception...'}
+                    onChange={(e) => updateEntry(student.id, { reason: e.target.value })}
+                    className="flex-1 px-2.5 py-1 rounded-md bg-white dark:bg-slate-900 border border-[#cfd8dc] dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#075e54]"
+                  />
+                </div>
+              )}
+
+              {/* Smooth Reason Box when Absent */}
+              {entry.isAbsent && (
+                <div className="pt-2 border-t border-sky-200/70 dark:border-sky-900/40 flex flex-col sm:flex-row sm:items-center gap-1.5">
+                  <select
+                    value={ABSENCE_REASONS_LIST.includes(entry.absenceReason || '') ? (entry.absenceReason || '') : ''}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        updateEntry(student.id, { absenceReason: e.target.value });
+                        triggerHaptic('light');
+                      }
+                    }}
+                    className="px-2 py-1 text-xs rounded-md bg-white dark:bg-slate-900 border border-[#cfd8dc] dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer focus:outline-none focus:border-[#075e54] sm:max-w-[180px]"
+                  >
+                    <option value="">{isBn ? 'ছুটির কারণ বাছুন' : 'Leave Reason...'}</option>
+                    {ABSENCE_REASONS_LIST.map(r => (
+                      <option key={r} value={r}>{r}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={entry.absenceReason || ''}
+                    placeholder={isBn ? 'অনুপস্থিতির কারণ (ঐচ্ছিক)...' : 'Reason for absence (optional)...'}
+                    onChange={(e) => updateEntry(student.id, { absenceReason: e.target.value })}
+                    className="flex-1 px-2.5 py-1 rounded-md bg-white dark:bg-slate-900 border border-[#cfd8dc] dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#075e54]"
+                  />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+
+  return (
+    <div className={embedded ? 'w-full' : 'min-h-screen bg-[#eef2f5] dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-4 sm:py-6 px-3 sm:px-5'}>
+      <div className="max-w-[680px] mx-auto">
+
+        {/* ===================== SANGA UNIFIED CONTAINER ===================== */}
+        <div className="bg-white dark:bg-slate-900 rounded-[14px] border border-slate-200/90 dark:border-slate-800 shadow-[0_8px_24px_rgba(0,0,0,0.06)] p-4 sm:p-5 space-y-4">
+
+          {/* Top Bar: Sanga Emerald Title + Utility Icons */}
+          <div className="flex items-center justify-between gap-2 pb-1">
+            <div className="flex items-center gap-2 min-w-0">
+              {!embedded && (
+                <Link
+                  to="/"
+                  className="p-1.5 rounded-lg bg-[#f4f6f8] dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#075e54] dark:text-[#25d366] transition shrink-0"
+                  title="Back to Hub Home"
+                >
+                  <ChevronLeft size={16} />
+                </Link>
+              )}
+              <h2 className="text-[18px] sm:text-[20px] font-bold text-[#075e54] dark:text-[#25d366] tracking-tight truncate">
+                {auditMode === 'NIGHT'
+                  ? (isBn ? 'নৈশ স্ট্যাটাস রিপোর্ট' : 'Night Status Report')
+                  : (isBn ? 'মর্নিং প্রোগ্রাম রিপোর্ট' : 'Morning Program Report')}
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsHistoryModalOpen(true)}
+                className="px-2 py-1.5 rounded-lg bg-[#f4f6f8] hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
+                title={isBn ? 'অডিট হিস্ট্রি' : 'Audit History'}
+              >
+                <History size={13} className="text-[#075e54] dark:text-[#25d366]" />
+                <span className="hidden sm:inline">{isBn ? 'হিস্ট্রি' : 'History'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsMonthlyModalOpen(true)}
+                className="px-2 py-1.5 rounded-lg bg-[#e8f5e9] hover:bg-[#d7eedb] dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-[#075e54] dark:text-[#25d366] border border-[#c8e6c9] dark:border-emerald-800/60 text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
+                title={isBn ? 'মাসিক রিপোর্ট শিট' : 'Monthly Report Sheet'}
+              >
+                <Award size={13} />
+                <span className="hidden sm:inline">{isBn ? 'মাসিক শিট' : 'Sheet'}</span>
+              </button>
+
+              {user ? (
+                <button
+                  type="button"
+                  onClick={() => setIsAuthModalOpen(true)}
+                  className="px-2 py-1.5 rounded-lg bg-[#f4f6f8] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#075e54] dark:text-[#25d366] text-xs font-semibold flex items-center gap-1 transition cursor-pointer max-w-[110px] truncate"
+                  title={currentUserEmail || 'Logged In'}
+                >
+                  <UserCheck size={13} className="shrink-0" />
+                  <span className="truncate">{effectiveAuditorRole === 'ADMIN' ? 'Admin' : (currentUserEmail ? currentUserEmail.split('@')[0] : 'Incharge')}</span>
+                </button>
+              ) : (
+                <Link
+                  to="/login"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#075e54] hover:bg-[#054a42] text-white text-xs font-semibold flex items-center gap-1 transition cursor-pointer shrink-0"
+                >
+                  <Key size={12} />
+                  <span>{isBn ? 'লগইন' : 'Login'}</span>
+                </Link>
+              )}
+
+              <span
+                title={lastCloudSyncTime ? `Synced: ${lastCloudSyncTime.toLocaleTimeString()}` : 'Supabase Cloud Connected'}
+                className="w-2 h-2 rounded-full bg-[#25d366] shrink-0"
+              />
             </div>
           </div>
 
-          {/* Center/Date Navigator (Compact) */}
-          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/90 px-1.5 py-0.5 rounded-xl border border-slate-200 dark:border-slate-700/80">
+          {/* Unified Sanga Segmented Switcher: Morning Report & Night Report */}
+          <div className="grid grid-cols-2 gap-1 p-1 bg-[#f4f6f8] dark:bg-slate-800/90 rounded-[10px] border border-[#e0e6eb] dark:border-slate-700">
             <button
               type="button"
-              onClick={() => changeDate(-1)}
-              className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300 transition cursor-pointer"
-              title="Previous Day"
+              onClick={() => {
+                setAuditMode('MORNING');
+                triggerHaptic('light');
+              }}
+              className={`py-2 px-3 rounded-[8px] font-bold text-xs sm:text-[13px] transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                auditMode === 'MORNING'
+                  ? 'bg-[#075e54] text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-[#075e54] dark:hover:text-slate-200'
+              }`}
             >
-              <ChevronLeft size={14} />
+              <Sun size={14} className={auditMode === 'MORNING' ? 'text-[#25d366]' : 'text-slate-400'} />
+              <span className="truncate">{isBn ? 'সকালের প্রোগ্রাম' : 'Morning Report'}</span>
             </button>
-
-            <label className="flex items-center gap-1 px-1.5 py-0.5 cursor-pointer text-xs font-black text-slate-800 dark:text-slate-200 select-none">
-              <Calendar size={12} className="text-amber-500 shrink-0" />
-              <span className="truncate max-w-[130px] sm:max-w-[180px]">{dateFormattedShort}</span>
-              <input
-                type="date"
-                value={dateIso}
-                onChange={(e) => e.target.value && setSelectedDate(parseIsoDate(e.target.value))}
-                className="sr-only"
-              />
-            </label>
 
             <button
               type="button"
-              onClick={() => changeDate(1)}
-              className="p-1 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300 transition cursor-pointer"
-              title="Next Day"
+              onClick={() => {
+                setAuditMode('NIGHT');
+                triggerHaptic('light');
+              }}
+              className={`py-2 px-3 rounded-[8px] font-bold text-xs sm:text-[13px] transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                auditMode === 'NIGHT'
+                  ? 'bg-[#075e54] text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-[#075e54] dark:hover:text-slate-200'
+              }`}
             >
-              <ChevronRight size={14} />
+              <Moon size={14} className={auditMode === 'NIGHT' ? 'text-[#25d366]' : 'text-slate-400'} />
+              <span className="truncate">{isBn ? 'রাতের রিপোর্ট' : 'Night Report'}</span>
             </button>
+          </div>
 
-            {!isToday && (
+          {/* Meta Panel (sanga.html .meta-panel: Auto Date & Time switch + Single-Line Meta) */}
+          <div className="bg-[#f9fafb] dark:bg-slate-800/50 border border-[#e0e0e0] dark:border-slate-700/80 rounded-[10px] px-3.5 py-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#eeeeee] dark:border-slate-700/70">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  {isBn ? 'অটো তারিখ ও সময়' : 'Auto Date & Time'}
+                </span>
+                <div className="flex items-center gap-0.5 ml-1">
+                  <button
+                    type="button"
+                    onClick={() => changeDate(-1)}
+                    className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 transition cursor-pointer"
+                    title="Previous Day"
+                  >
+                    <ChevronLeft size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => changeDate(1)}
+                    className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 transition cursor-pointer"
+                    title="Next Day"
+                  >
+                    <ChevronRight size={13} />
+                  </button>
+                  {!isToday && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDate(new Date())}
+                      className="ml-1 px-1.5 py-0.5 rounded bg-[#075e54] text-white text-[10px] font-bold cursor-pointer"
+                    >
+                      Today
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* iOS-style switch track from sanga.html */}
               <button
                 type="button"
-                onClick={() => setSelectedDate(new Date())}
-                className="ml-0.5 px-1.5 py-0.5 rounded-md bg-amber-500 text-slate-950 font-black text-[10px] hover:bg-amber-400 transition cursor-pointer shrink-0"
+                role="switch"
+                aria-checked={isAutoDateTime}
+                onClick={toggleAutoDateTime}
+                className={`relative w-[42px] h-[24px] rounded-full transition-colors cursor-pointer shrink-0 ${
+                  isAutoDateTime ? 'bg-[#25d366]' : 'bg-[#cccccc] dark:bg-slate-600'
+                }`}
+                title="Toggle Auto Date & Time"
               >
-                Today
+                <span
+                  className={`absolute top-[3px] left-[3px] w-[18px] h-[18px] rounded-full bg-white shadow-xs transition-transform ${
+                    isAutoDateTime ? 'translate-x-[18px]' : 'translate-x-0'
+                  }`}
+                />
               </button>
+            </div>
+
+            {/* Single-line meta row: Date | Day | Time */}
+            <div className="flex items-center justify-between gap-2 text-[12px] sm:text-[13px] overflow-x-auto no-scrollbar whitespace-nowrap">
+              <label className="inline-flex items-center gap-1 cursor-pointer select-none">
+                <Calendar size={12} className="text-[#075e54] dark:text-[#25d366] shrink-0" />
+                <span className="text-slate-500 dark:text-slate-400">Date:</span>
+                <span className="font-bold text-[#075e54] dark:text-[#25d366] underline decoration-dotted underline-offset-2">
+                  {metaDateLabel}
+                </span>
+                <input
+                  type="date"
+                  value={dateIso}
+                  onChange={(e) => e.target.value && setSelectedDate(parseIsoDate(e.target.value))}
+                  className="sr-only"
+                />
+              </label>
+
+              <span className="text-slate-300 dark:text-slate-600">|</span>
+
+              <div className="inline-flex items-center gap-1">
+                <span className="text-slate-500 dark:text-slate-400">Day:</span>
+                <span className="font-bold text-[#075e54] dark:text-[#25d366]">{metaDayLabel}</span>
+              </div>
+
+              <span className="text-slate-300 dark:text-slate-600">|</span>
+
+              <button
+                type="button"
+                onClick={() =>
+                  openSangaTimePicker(
+                    auditMode === 'NIGHT' ? 'night_rep' : 'morning_rep',
+                    isBn ? 'রিপোর্টিং সময়' : 'Reporting Time',
+                    activeRepTime
+                  )
+                }
+                className="inline-flex items-center gap-1 cursor-pointer hover:opacity-80"
+                title="Tap to change reporting time"
+              >
+                <span className="text-slate-500 dark:text-slate-400">Time:</span>
+                <span className="font-bold text-[#075e54] dark:text-[#25d366] underline decoration-dotted underline-offset-2">
+                  {activeRepTime}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* ===================== VOICE & LOTUS GROUPS (UNIFIED FOR NIGHT & MORNING) ===================== */}
+          <div className="space-y-5 pt-1">
+            {auditMode === 'NIGHT' ? (
+              <>
+                {renderSangaDevoteeGroup(
+                  'Voice Devotees',
+                  voiceStudents,
+                  nightVoiceObserved,
+                  'night_voice',
+                  isBn ? 'শয়ন ১০:০০ PM' : 'Curfew 10:00 PM'
+                )}
+                {renderSangaDevoteeGroup(
+                  'Lotus Devotees',
+                  lotusStudents,
+                  nightLotusObserved,
+                  'night_lotus',
+                  isBn ? 'শয়ন ১১:০০ PM' : 'Curfew 11:00 PM'
+                )}
+              </>
+            ) : (
+              <>
+                {renderSangaDevoteeGroup(
+                  'Voice Devotees',
+                  voiceStudents,
+                  morningVoiceObserved,
+                  'morning_voice',
+                  isBn ? 'MP ≤ ৪:৩০ AM' : 'MP ≤ 04:30 AM'
+                )}
+                {renderSangaDevoteeGroup(
+                  'Lotus Devotees',
+                  lotusStudents,
+                  morningLotusObserved,
+                  'morning_lotus',
+                  isBn ? 'MP ≤ ৫:০০ AM' : 'MP ≤ 05:00 AM'
+                )}
+              </>
             )}
           </div>
 
-          {/* Right Action Icons: History, Monthly Sheet, Login Pill */}
-          <div className="flex items-center gap-1.5">
-            {/* History Button */}
+          {/* ===================== SUBMIT + SKETCH ACTION BAR + SHEET BUTTON (sanga.html) ===================== */}
+          <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
             <button
               type="button"
-              onClick={() => setIsHistoryModalOpen(true)}
-              className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition flex items-center gap-1 cursor-pointer shrink-0"
-              title="Audit History Log"
+              onClick={handleSaveAll}
+              disabled={isCloudSyncing}
+              className="w-full py-3 rounded-[10px] bg-slate-800 hover:bg-slate-900 dark:bg-[#075e54] dark:hover:bg-[#054a42] text-white font-bold text-[15px] transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
-              <History size={13} className="text-amber-500" />
-              <span className="hidden md:inline">হিস্ট্রি</span>
+              <RefreshCw size={15} className={isCloudSyncing ? 'animate-spin' : ''} />
+              <span>{isBn ? 'রিপোর্ট সংরক্ষণ করুন (Submit)' : 'Submit & Sync Report'}</span>
             </button>
 
-            {/* Monthly Sheet Button */}
+            {/* 4-button Sketch Action Bar styled after sanga.html (.sketch-action-bar) */}
+            <div className="grid grid-cols-4 gap-2">
+              <button
+                type="button"
+                onClick={handleSendWhatsApp}
+                className="flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-[10px] border-[1.5px] border-[#075e54] dark:border-[#25d366]/70 bg-white dark:bg-slate-900 hover:bg-[#e8f5e9] dark:hover:bg-emerald-950/50 text-[#075e54] dark:text-[#25d366] text-[12px] font-bold transition cursor-pointer"
+              >
+                <Send size={16} />
+                <span>WhatsApp</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleShareNative}
+                className="flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-[10px] border-[1.5px] border-[#075e54] dark:border-[#25d366]/70 bg-white dark:bg-slate-900 hover:bg-[#e8f5e9] dark:hover:bg-emerald-950/50 text-[#075e54] dark:text-[#25d366] text-[12px] font-bold transition cursor-pointer"
+              >
+                <Share2 size={16} />
+                <span>Share</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyReport}
+                className="flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-[10px] border-[1.5px] border-[#075e54] dark:border-[#25d366]/70 bg-white dark:bg-slate-900 hover:bg-[#e8f5e9] dark:hover:bg-emerald-950/50 text-[#075e54] dark:text-[#25d366] text-[12px] font-bold transition cursor-pointer"
+              >
+                {copiedJustNow ? <Check size={16} /> : <Copy size={16} />}
+                <span>{copiedJustNow ? 'Copied' : 'Copy'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePreviewReport}
+                className="flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-[10px] border-[1.5px] border-[#075e54] dark:border-[#25d366]/70 bg-white dark:bg-slate-900 hover:bg-[#e8f5e9] dark:hover:bg-emerald-950/50 text-[#075e54] dark:text-[#25d366] text-[12px] font-bold transition cursor-pointer"
+              >
+                <Eye size={16} />
+                <span>Preview</span>
+              </button>
+            </div>
+
+            {/* Bottom Sheet Toggle (.btn-sheet-toggle-bottom from sanga.html) */}
             <button
               type="button"
               onClick={() => setIsMonthlyModalOpen(true)}
-              className="px-2.5 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-bold transition flex items-center gap-1 border border-amber-500/20 cursor-pointer shrink-0"
-              title="Monthly Attendance Sheet"
+              className="w-full py-2.5 rounded-[10px] border-2 border-[#075e54] dark:border-[#25d366]/75 bg-white dark:bg-slate-900 hover:bg-[#075e54]/5 text-[#075e54] dark:text-[#25d366] font-bold text-sm transition flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Award size={13} className="text-amber-500" />
-              <span className="hidden md:inline">মাসিক শিট</span>
+              <Award size={16} />
+              <span>{isBn ? 'মাসিক রিপোর্ট শিট দেখুন' : 'View Monthly Report Sheet'}</span>
             </button>
-
-            {/* Login / Profile Pill */}
-            {user ? (
-              <button
-                type="button"
-                onClick={() => setIsAuthModalOpen(true)}
-                className="px-2.5 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs font-bold flex items-center gap-1 transition cursor-pointer shrink-0 max-w-[130px] truncate"
-                title={currentUserEmail || 'Logged In'}
-              >
-                <UserCheck size={13} className="text-emerald-500 shrink-0" />
-                <span className="truncate">{effectiveAuditorRole === 'ADMIN' ? 'Admin' : (currentUserEmail ? currentUserEmail.split('@')[0] : 'Incharge')}</span>
-              </button>
-            ) : (
-              <Link
-                to="/login"
-                className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1 transition shadow-xs cursor-pointer shrink-0"
-              >
-                <Key size={13} className="text-amber-400" />
-                <span>লগইন</span>
-              </Link>
-            )}
-
-            {/* Cloud Sync Status Dot */}
-            <span 
-              title={lastCloudSyncTime ? `Last sync: ${lastCloudSyncTime.toLocaleTimeString()}` : 'Connected to Supabase'}
-              className="w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-emerald-300/40 ml-0.5 shrink-0"
-            />
           </div>
-        </header>
-
-        {/* ===================== TWO HEADER BUTTONS SIDE BY SIDE ===================== */}
-        {/* Core toggle: Morning Program Report vs Security & Night Report */}
-        <div className="grid grid-cols-2 gap-2 p-1 bg-slate-200/80 dark:bg-slate-900/90 rounded-2xl border border-slate-300 dark:border-slate-800 shadow-inner">
-          <button
-            type="button"
-            onClick={() => {
-              setAuditMode('MORNING');
-              triggerHaptic('light');
-            }}
-            className={`py-3 px-2 sm:px-4 rounded-xl font-black text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer ${
-              auditMode === 'MORNING'
-                ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 shadow-md ring-2 ring-amber-400/50 scale-[1.01]'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <Sun size={17} className={auditMode === 'MORNING' ? 'text-slate-950 fill-current' : 'text-amber-500'} />
-            <span className="truncate">Morning Program Report</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setAuditMode('NIGHT');
-              triggerHaptic('light');
-            }}
-            className={`py-3 px-2 sm:px-4 rounded-xl font-black text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer ${
-              auditMode === 'NIGHT'
-                ? 'bg-gradient-to-r from-indigo-700 to-slate-900 text-white shadow-md ring-2 ring-indigo-500/50 scale-[1.01]'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-            }`}
-          >
-            <Moon size={17} className={auditMode === 'NIGHT' ? 'text-amber-300 fill-current' : 'text-indigo-400'} />
-            <span className="truncate">Security & Night Report</span>
-          </button>
         </div>
-
-        {/* ===================== VIEW 1: SANGA NIGHT SYSTEM ===================== */}
-        {auditMode === 'NIGHT' && (
-          <div className="space-y-4 animate-fade-in">
-            {/* Night Meta Bar (from sanga.html) */}
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 shadow-sm flex items-center justify-between gap-3 flex-wrap text-xs">
-              <div className="flex items-center gap-3 flex-wrap">
-                <span className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1">
-                  📅 <strong>তারিখ:</strong> {selectedDate.getDate()} {selectedDate.toLocaleString('default', { month: 'short' })}, {selectedDate.getFullYear()}
-                </span>
-                <span className="text-slate-300 dark:text-slate-700">|</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const val = prompt('রিপোর্টিং সময় পরিবর্তন করুন:', nightReportingTime);
-                    if (val) setNightReportingTime(val);
-                  }}
-                  className="font-bold text-slate-700 dark:text-slate-300 hover:text-amber-600 flex items-center gap-1 cursor-pointer"
-                  title="Click to edit reporting time"
-                >
-                  ⏰ <strong>সময়:</strong> {nightReportingTime} ✏️
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2 text-[11px] font-bold">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const val = prompt('Voice পর্যবেক্ষণ সময় পরিবর্তন করুন:', nightVoiceObserved);
-                    if (val) setNightVoiceObserved(val);
-                  }}
-                  className="px-2 py-0.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/40 hover:bg-amber-100 cursor-pointer"
-                  title="Click to change observation time"
-                >
-                  Voice Obs: {nightVoiceObserved}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const val = prompt('Lotus পর্যবেক্ষণ সময় পরিবর্তন করুন:', nightLotusObserved);
-                    if (val) setNightLotusObserved(val);
-                  }}
-                  className="px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/40 hover:bg-indigo-100 cursor-pointer"
-                  title="Click to change observation time"
-                >
-                  Lotus Obs: {nightLotusObserved}
-                </button>
-              </div>
-            </div>
-
-            {/* Voice Devotees Section */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between px-1">
-                <h3 className="text-xs sm:text-sm font-black text-amber-600 dark:text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
-                  <span>🌟</span>
-                  <span>Voice Devotees ({voiceStudents.length} জন • শয়ন কারফিউ ১০:০০ PM)</span>
-                </h3>
-              </div>
-
-              <div className="space-y-2">
-                {voiceStudents.map((student, idx) => {
-                  const entry = getEntry(student.id);
-                  const strikes = devoteeStrikesMap[student.id]?.strikes ?? student.monthlyStrikes;
-
-                  return (
-                    <div
-                      key={student.id}
-                      className="p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-2"
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                        {/* Name & Strikes */}
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                            {idx + 1}
-                          </span>
-                          <div className="min-w-0">
-                            <h4 className="font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
-                              {student.name}
-                            </h4>
-                            <div className="flex items-center gap-1.5 mt-0.5">
-                              <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                                strikes === 0 
-                                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300' 
-                                  : strikes <= 2 
-                                    ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300' 
-                                    : 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 animate-pulse'
-                              }`}>
-                                ⚡ {strikes} {isBn ? 'স্ট্রাইক' : 'strikes'}
-                              </span>
-                              {canEditGroup ? (
-                                <select
-                                  value={student.group}
-                                  onChange={(e) => {
-                                    handleUpdateDevoteeGroup(student.id, e.target.value as GroupType);
-                                    triggerHaptic('medium');
-                                  }}
-                                  className="text-[10px] font-black px-1.5 py-0.5 rounded-md border bg-amber-50 dark:bg-amber-950/70 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300 cursor-pointer focus:outline-none transition hover:bg-amber-100"
-                                  title="গ্রুপ পরিবর্তন করুন (Admin / Manager Only)"
-                                >
-                                  <option value="VOICE">VOICE ▾</option>
-                                  <option value="LOTUS">LOTUS ▾</option>
-                                </select>
-                              ) : (
-                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400">
-                                  {student.group}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* 3-State Night Status Buttons (In bed / Absent / Not In bed) */}
-                        <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl shrink-0 self-start sm:self-auto">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              updateEntry(student.id, { sleptOnTime: true, isAbsent: false, bedLateMinutes: 0 });
-                              triggerHaptic('light');
-                            }}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                              !entry.isAbsent && entry.sleptOnTime
-                                ? 'bg-emerald-600 text-white shadow-xs scale-105'
-                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                            }`}
-                          >
-                            <span>🛌</span>
-                            <span>In bed</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              updateEntry(student.id, { isAbsent: true, sleptOnTime: true, absenceReason: entry.absenceReason || 'Home Leave' });
-                              triggerHaptic('light');
-                            }}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                              entry.isAbsent
-                                ? 'bg-sky-600 text-white shadow-xs scale-105'
-                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                            }`}
-                          >
-                            <span>🕊️</span>
-                            <span>Absent</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              updateEntry(student.id, { sleptOnTime: false, isAbsent: false, bedLateMinutes: entry.bedLateMinutes || 15, reason: entry.reason || 'Late Bed' });
-                              triggerHaptic('warning');
-                            }}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                              !entry.isAbsent && !entry.sleptOnTime
-                                ? 'bg-rose-600 text-white shadow-xs scale-105 animate-shake'
-                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                            }`}
-                          >
-                            <span>❌</span>
-                            <span>Not In bed</span>
-                            {!entry.isAbsent && !entry.sleptOnTime && entry.bedLateMinutes ? (
-                              <span className="ml-0.5 text-[10px] bg-rose-800/80 px-1 py-0.2 rounded font-mono">
-                                +{entry.bedLateMinutes}m
-                              </span>
-                            ) : null}
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Smooth Reason row if Not In bed */}
-                      {!entry.isAbsent && !entry.sleptOnTime && (
-                        <div className="pt-2.5 pb-0.5 border-t border-rose-100 dark:border-rose-900/30 flex flex-col md:flex-row md:items-center gap-2">
-                          {/* 1. How much late time: Edit input (first order) + Dropdown option */}
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400 shrink-0 flex items-center gap-1">
-                              <Clock size={12} className="text-rose-500" />
-                              কতক্ষণ বিলম্ব:
-                            </span>
-
-                            {/* Edit input (first order) */}
-                            <div className="relative flex items-center">
-                              <input
-                                type="number"
-                                min="1"
-                                max="360"
-                                value={entry.bedLateMinutes ?? ''}
-                                placeholder="15"
-                                onChange={(e) => {
-                                  const raw = e.target.value;
-                                  const val = raw === '' ? undefined : parseInt(raw, 10);
-                                  updateEntry(student.id, { bedLateMinutes: isNaN(val as number) ? undefined : val });
-                                }}
-                                className="w-14 px-2 py-1 text-center font-bold text-xs rounded-lg bg-white dark:bg-slate-800 border border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200 focus:outline-none focus:ring-1 focus:ring-rose-500"
-                              />
-                              <span className="text-[11px] font-semibold text-rose-500 dark:text-rose-400 ml-1">মি.</span>
-                            </div>
-
-                            {/* Dropdown selector for late time */}
-                            <select
-                              value={entry.bedLateMinutes ?? ''}
-                              onChange={(e) => {
-                                const val = e.target.value ? parseInt(e.target.value, 10) : undefined;
-                                updateEntry(student.id, { bedLateMinutes: val });
-                                triggerHaptic('light');
-                              }}
-                              className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-800 text-slate-700 dark:text-slate-200 font-medium cursor-pointer focus:outline-none focus:ring-1 focus:ring-rose-500"
-                            >
-                              <option value="">বাছুন ▼</option>
-                              <option value="15">+১৫ মি.</option>
-                              <option value="30">+৩০ মি.</option>
-                              <option value="45">+৪৫ মি.</option>
-                              <option value="60">+৬০ মি. (১ ঘণ্টা)</option>
-                              <option value="90">+৯০ মি.</option>
-                              <option value="120">+১২০ মি. (২ ঘণ্টা)</option>
-                            </select>
-                          </div>
-
-                          {/* Divider on desktop */}
-                          <div className="hidden md:block w-px h-5 bg-rose-200 dark:bg-rose-800/60 shrink-0" />
-
-                          {/* 2. Beside it: Cause (Dropdown reason + Edit text input) */}
-                          <div className="flex-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5">
-                            <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400 shrink-0 flex items-center gap-1">
-                              <AlertTriangle size={12} className="text-rose-500" />
-                              দেরির কারণ:
-                            </span>
-
-                            {/* Dropdown reasons */}
-                            <select
-                              value={NIGHT_LATE_REASONS.includes(entry.reason || '') ? (entry.reason || '') : ''}
-                              onChange={(e) => {
-                                if (e.target.value) {
-                                  updateEntry(student.id, { reason: e.target.value });
-                                  triggerHaptic('light');
-                                }
-                              }}
-                              className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-800 text-slate-700 dark:text-slate-200 font-medium cursor-pointer focus:outline-none focus:ring-1 focus:ring-rose-500 shrink-0 sm:max-w-[190px]"
-                            >
-                              <option value="">কারণ বাছুন ▼</option>
-                              {NIGHT_LATE_REASONS.map(r => (
-                                <option key={r} value={r}>{r}</option>
-                              ))}
-                            </select>
-
-                            {/* Editable text input */}
-                            <input
-                              type="text"
-                              value={entry.reason || ''}
-                              placeholder="বিলম্বের কারণ (পরীক্ষার প্রস্তুতি, মন্দির সেবা...)"
-                              onChange={(e) => updateEntry(student.id, { reason: e.target.value })}
-                              className="flex-1 px-3 py-1 rounded-lg bg-rose-50/50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/40 text-xs text-rose-900 dark:text-rose-200 focus:outline-none focus:ring-1 focus:ring-rose-500"
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Smooth Reason row if Absent */}
-                      {entry.isAbsent && (
-                        <div className="pt-2 border-t border-sky-100 dark:border-sky-900/30 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                          <span className="text-[11px] font-bold text-sky-600 dark:text-sky-400 shrink-0">
-                            ছুটির কারণ:
-                          </span>
-                          <select
-                            value={ABSENCE_REASONS_LIST.includes(entry.absenceReason || '') ? (entry.absenceReason || '') : ''}
-                            onChange={(e) => {
-                              if (e.target.value) {
-                                updateEntry(student.id, { absenceReason: e.target.value });
-                                triggerHaptic('light');
-                              }
-                            }}
-                            className="px-2.5 py-1 text-xs rounded-lg bg-white dark:bg-slate-800 border border-sky-200 dark:border-sky-800 text-slate-700 dark:text-slate-200 font-medium cursor-pointer focus:outline-none shrink-0 sm:max-w-[200px]"
-                          >
-                            <option value="">ছুটির কারণ বাছুন ▼</option>
-                            {ABSENCE_REASONS_LIST.map(r => (
-                              <option key={r} value={r}>{r}</option>
-                            ))}
-                          </select>
-                          <input
-                            type="text"
-                            value={entry.absenceReason || ''}
-                            placeholder="অনুপস্থিতির কারণ (e.g. গ্রামের বাড়ি, অসুস্থতা...)"
-                            onChange={(e) => updateEntry(student.id, { absenceReason: e.target.value })}
-                            className="flex-1 px-3 py-1 rounded-lg bg-sky-50/50 dark:bg-sky-950/20 border border-sky-200 dark:border-sky-900/40 text-xs text-sky-900 dark:text-sky-200 focus:outline-none"
-                          />
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Lotus Devotees Section */}
-            <div className="space-y-2 pt-2">
-              <div className="flex items-center justify-between px-1">
-                <h3 className="text-xs sm:text-sm font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-wider flex items-center gap-1.5">
-                  <span>🪷</span>
-                  <span>Lotus Devotees ({lotusStudents.length} জন • শয়ন কারফিউ ১১:০০ PM)</span>
-                </h3>
-              </div>
-
-              <div className="space-y-2">
-                {lotusStudents.map((student, idx) => {
-                  const entry = getEntry(student.id);
-                  const strikes = devoteeStrikesMap[student.id]?.strikes ?? student.monthlyStrikes;
-
-                  return (
-                    <div
-                      key={student.id}
-                      className="p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-2"
-                    >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                            {idx + 1}
-                          </span>
-                          <div className="min-w-0">
-                            <h4 className="font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
-                              {student.name}
-                            </h4>
-                            <div className="flex items-center gap-1.5 mt-0.5">
-                              <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                                strikes === 0 
-                                  ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300' 
-                                  : strikes <= 2 
-                                    ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300' 
-                                    : 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 animate-pulse'
-                              }`}>
-                                ⚡ {strikes} {isBn ? 'স্ট্রাইক' : 'strikes'}
-                              </span>
-                              {canEditGroup ? (
-                                <select
-                                  value={student.group}
-                                  onChange={(e) => {
-                                    handleUpdateDevoteeGroup(student.id, e.target.value as GroupType);
-                                    triggerHaptic('medium');
-                                  }}
-                                  className="text-[10px] font-black px-1.5 py-0.5 rounded-md border bg-indigo-50 dark:bg-indigo-950/70 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 cursor-pointer focus:outline-none transition hover:bg-indigo-100"
-                                  title="গ্রুপ পরিবর্তন করুন (Admin / Manager Only)"
-                                >
-                                  <option value="VOICE">VOICE ▾</option>
-                                  <option value="LOTUS">LOTUS ▾</option>
-                                </select>
-                              ) : (
-                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400">
-                                  {student.group}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl shrink-0 self-start sm:self-auto">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              updateEntry(student.id, { sleptOnTime: true, isAbsent: false, bedLateMinutes: 0 });
-                              triggerHaptic('light');
-                            }}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                              !entry.isAbsent && entry.sleptOnTime
-                                ? 'bg-emerald-600 text-white shadow-xs scale-105'
-                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                            }`}
-                          >
-                            <span>🛌</span>
-                            <span>In bed</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              updateEntry(student.id, { isAbsent: true, sleptOnTime: true, absenceReason: entry.absenceReason || 'Home Leave' });
-                              triggerHaptic('light');
-                            }}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                              entry.isAbsent
-                                ? 'bg-sky-600 text-white shadow-xs scale-105'
-                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                            }`}
-                          >
-                            <span>🕊️</span>
-                            <span>Absent</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              updateEntry(student.id, { sleptOnTime: false, isAbsent: false, bedLateMinutes: entry.bedLateMinutes || 15, reason: entry.reason || 'Late Bed' });
-                              triggerHaptic('warning');
-                            }}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                              !entry.isAbsent && !entry.sleptOnTime
-                                ? 'bg-rose-600 text-white shadow-xs scale-105 animate-shake'
-                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                            }`}
-                          >
-                            <span>❌</span>
-                            <span>Not In bed</span>
-                            {!entry.isAbsent && !entry.sleptOnTime && entry.bedLateMinutes ? (
-                              <span className="ml-0.5 text-[10px] bg-rose-800/80 px-1 py-0.2 rounded font-mono">
-                                +{entry.bedLateMinutes}m
-                              </span>
-                            ) : null}
-                          </button>
-                        </div>
-                      </div>
-
-                      {!entry.isAbsent && !entry.sleptOnTime && (
-                        <div className="pt-2.5 pb-0.5 border-t border-rose-100 dark:border-rose-900/30 flex flex-col md:flex-row md:items-center gap-2">
-                          {/* 1. How much late time: Edit input (first order) + Dropdown option */}
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400 shrink-0 flex items-center gap-1">
-                              <Clock size={12} className="text-rose-500" />
-                              কতক্ষণ বিলম্ব:
-                            </span>
-
-                            {/* Edit input (first order) */}
-                            <div className="relative flex items-center">
-                              <input
-                                type="number"
-                                min="1"
-                                max="360"
-                                value={entry.bedLateMinutes ?? ''}
-                                placeholder="15"
-                                onChange={(e) => {
-                                  const raw = e.target.value;
-                                  const val = raw === '' ? undefined : parseInt(raw, 10);
-                                  updateEntry(student.id, { bedLateMinutes: isNaN(val as number) ? undefined : val });
-                                }}
-                                className="w-14 px-2 py-1 text-center font-bold text-xs rounded-lg bg-white dark:bg-slate-800 border border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200 focus:outline-none focus:ring-1 focus:ring-rose-500"
-                              />
-                              <span className="text-[11px] font-semibold text-rose-500 dark:text-rose-400 ml-1">মি.</span>
-                            </div>
-
-                            {/* Dropdown selector for late time */}
-                            <select
-                              value={entry.bedLateMinutes ?? ''}
-                              onChange={(e) => {
-                                const val = e.target.value ? parseInt(e.target.value, 10) : undefined;
-                                updateEntry(student.id, { bedLateMinutes: val });
-                                triggerHaptic('light');
-                              }}
-                              className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-800 text-slate-700 dark:text-slate-200 font-medium cursor-pointer focus:outline-none focus:ring-1 focus:ring-rose-500"
-                            >
-                              <option value="">বাছুন ▼</option>
-                              <option value="15">+১৫ মি.</option>
-                              <option value="30">+৩০ মি.</option>
-                              <option value="45">+৪৫ মি.</option>
-                              <option value="60">+৬০ মি. (১ ঘণ্টা)</option>
-                              <option value="90">+৯০ মি.</option>
-                              <option value="120">+১২০ মি. (২ ঘণ্টা)</option>
-                            </select>
-                          </div>
-
-                          {/* Divider on desktop */}
-                          <div className="hidden md:block w-px h-5 bg-rose-200 dark:bg-rose-800/60 shrink-0" />
-
-                          {/* 2. Beside it: Cause (Dropdown reason + Edit text input) */}
-                          <div className="flex-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5">
-                            <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400 shrink-0 flex items-center gap-1">
-                              <AlertTriangle size={12} className="text-rose-500" />
-                              দেরির কারণ:
-                            </span>
-
-                            {/* Dropdown reasons */}
-                            <select
-                              value={NIGHT_LATE_REASONS.includes(entry.reason || '') ? (entry.reason || '') : ''}
-                              onChange={(e) => {
-                                if (e.target.value) {
-                                  updateEntry(student.id, { reason: e.target.value });
-                                  triggerHaptic('light');
-                                }
-                              }}
-                              className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-800 text-slate-700 dark:text-slate-200 font-medium cursor-pointer focus:outline-none focus:ring-1 focus:ring-rose-500 shrink-0 sm:max-w-[190px]"
-                            >
-                              <option value="">কারণ বাছুন ▼</option>
-                              {NIGHT_LATE_REASONS.map(r => (
-                                <option key={r} value={r}>{r}</option>
-                              ))}
-                            </select>
-
-                            {/* Editable text input */}
-                            <input
-                              type="text"
-                              value={entry.reason || ''}
-                              placeholder="বিলম্বের কারণ (পরীক্ষার প্রস্তুতি, মন্দির সেবা...)"
-                              onChange={(e) => updateEntry(student.id, { reason: e.target.value })}
-                              className="flex-1 px-3 py-1 rounded-lg bg-rose-50/50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/40 text-xs text-rose-900 dark:text-rose-200 focus:outline-none focus:ring-1 focus:ring-rose-500"
-                            />
-                          </div>
-                        </div>
-                      )}
-
-                      {entry.isAbsent && (
-                        <div className="pt-2 border-t border-sky-100 dark:border-sky-900/30 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                          <span className="text-[11px] font-bold text-sky-600 dark:text-sky-400 shrink-0">
-                            ছুটির কারণ:
-                          </span>
-                          <select
-                            value={ABSENCE_REASONS_LIST.includes(entry.absenceReason || '') ? (entry.absenceReason || '') : ''}
-                            onChange={(e) => {
-                              if (e.target.value) {
-                                updateEntry(student.id, { absenceReason: e.target.value });
-                                triggerHaptic('light');
-                              }
-                            }}
-                            className="px-2.5 py-1 text-xs rounded-lg bg-white dark:bg-slate-800 border border-sky-200 dark:border-sky-800 text-slate-700 dark:text-slate-200 font-medium cursor-pointer focus:outline-none shrink-0 sm:max-w-[200px]"
-                          >
-                            <option value="">ছুটির কারণ বাছুন ▼</option>
-                            {ABSENCE_REASONS_LIST.map(r => (
-                              <option key={r} value={r}>{r}</option>
-                            ))}
-                          </select>
-                          <input
-                            type="text"
-                            value={entry.absenceReason || ''}
-                            placeholder="অনুপস্থিতির কারণ..."
-                            onChange={(e) => updateEntry(student.id, { absenceReason: e.target.value })}
-                            className="flex-1 px-3 py-1 rounded-lg bg-sky-50/50 dark:bg-sky-950/20 border border-sky-200 dark:border-sky-900/40 text-xs text-sky-900 dark:text-sky-200 focus:outline-none"
-                          />
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Night Actions Sticky Footer Bar */}
-            <div className="sticky bottom-3 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md p-2.5 sm:p-3 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xl flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={handleSendWhatsApp}
-                className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md transition cursor-pointer"
-              >
-                <Send size={15} />
-                <span>WhatsApp Night Report</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handlePreviewReport}
-                className="p-2.5 sm:px-3 sm:py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
-                title="Preview Report"
-              >
-                <Eye size={15} />
-                <span className="hidden sm:inline">Preview</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCopyReport}
-                className="p-2.5 sm:px-3 sm:py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
-                title="Copy Report"
-              >
-                <Copy size={15} />
-                <span className="hidden sm:inline">Copy</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSaveAll}
-                className="p-2.5 sm:px-3 sm:py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-sm transition cursor-pointer"
-                title="Save all changes to Cloud"
-              >
-                <RefreshCw size={15} className={isCloudSyncing ? 'animate-spin' : ''} />
-                <span className="hidden sm:inline">সংরক্ষণ</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ===================== VIEW 2: MORNING PROGRAM SYSTEM ===================== */}
-        {auditMode === 'MORNING' && (
-          <div className="space-y-4 animate-fade-in">
-            {/* Morning Meta Bar */}
-            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 shadow-sm flex items-center justify-between gap-3 flex-wrap text-xs">
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                <span className="font-bold text-slate-700 dark:text-slate-300">
-                  VOICE: MP ≤ 4:30 AM | Lotus: MP ≤ 5:00 AM | Class: 7:00 AM
-                </span>
-              </div>
-              <span className="text-[11px] font-bold text-slate-500">
-                (দেরিতে মর্নিং এন্ট্রি স্ট্রাইক কাউন্ট হবে • মঙ্গল আরতি ও ক্লাস সাধনা পর্যবেক্ষণ)
-              </span>
-            </div>
-
-            {/* Devotees List */}
-            <div className="space-y-2">
-              {students.map((student, idx) => {
-                const entry = getEntry(student.id);
-                const strikes = devoteeStrikesMap[student.id]?.strikes ?? student.monthlyStrikes;
-
-                return (
-                  <div
-                    key={student.id}
-                    className="p-3 sm:p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs space-y-2.5"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                      {/* Name & Strikes */}
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                          {idx + 1}
-                        </span>
-                        <div className="min-w-0">
-                          <h4 className="font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
-                            {student.name}
-                          </h4>
-                          <div className="flex items-center gap-1.5 mt-0.5">
-                            <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                              strikes === 0 
-                                ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300' 
-                                : strikes <= 2 
-                                  ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300' 
-                                  : 'bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 animate-pulse'
-                            }`}>
-                              ⚡ {strikes} {isBn ? 'স্ট্রাইক' : 'strikes'}
-                            </span>
-                            {canEditGroup ? (
-                              <select
-                                value={student.group}
-                                onChange={(e) => {
-                                  handleUpdateDevoteeGroup(student.id, e.target.value as GroupType);
-                                  triggerHaptic('medium');
-                                }}
-                                className={`text-[10px] font-black px-1.5 py-0.5 rounded-md border cursor-pointer focus:outline-none transition ${
-                                  student.group === 'VOICE' 
-                                    ? 'bg-amber-50 dark:bg-amber-950/70 border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300 hover:bg-amber-100' 
-                                    : 'bg-indigo-50 dark:bg-indigo-950/70 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100'
-                                }`}
-                                title="গ্রুপ পরিবর্তন করুন (Admin / Manager Only)"
-                              >
-                                <option value="VOICE">VOICE ▾</option>
-                                <option value="LOTUS">LOTUS ▾</option>
-                              </select>
-                            ) : (
-                              <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
-                                student.group === 'VOICE' 
-                                  ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400' 
-                                  : 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400'
-                              }`}>
-                                {student.group}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* MP Attendance 3-state buttons */}
-                      <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl shrink-0 self-start sm:self-auto">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            updateEntry(student.id, { morningProgramOnTime: true, isAbsent: false, mpLateMinutes: 0 });
-                            triggerHaptic('light');
-                          }}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                            !entry.isAbsent && entry.morningProgramOnTime
-                              ? 'bg-emerald-600 text-white shadow-xs scale-105'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                          }`}
-                        >
-                          <span>🌅</span>
-                          <span>অন-টাইম</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            updateEntry(student.id, { morningProgramOnTime: false, isAbsent: false, mpLateMinutes: entry.mpLateMinutes || 15 });
-                            triggerHaptic('warning');
-                          }}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                            !entry.isAbsent && !entry.morningProgramOnTime
-                              ? 'bg-rose-600 text-white shadow-xs scale-105 animate-shake'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                          }`}
-                        >
-                          <span>⏰</span>
-                          <span>দেরি</span>
-                          {!entry.isAbsent && !entry.morningProgramOnTime && entry.mpLateMinutes ? (
-                            <span className="ml-0.5 text-[10px] bg-rose-800/80 px-1 py-0.2 rounded font-mono">
-                              +{entry.mpLateMinutes}m
-                            </span>
-                          ) : null}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            updateEntry(student.id, { isAbsent: true, absenceReason: entry.absenceReason || 'Home Leave' });
-                            triggerHaptic('light');
-                          }}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer ${
-                            entry.isAbsent
-                              ? 'bg-sky-600 text-white shadow-xs scale-105'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                          }`}
-                        >
-                          <span>🕊️</span>
-                          <span>ছুটি</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Sadhana Checkboxes (Clean compact row: Mangalarati, Class, Wake-up in ONE single row) */}
-                    {!entry.isAbsent && (
-                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar flex-nowrap py-0.5">
-                        <span className="text-[10px] sm:text-[11px] font-bold text-slate-400 uppercase tracking-wider shrink-0">
-                          সাধনা:
-                        </span>
-                        
-                        {/* Mangalarati */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            updateEntry(student.id, { mangalaratiAttended: !entry.mangalaratiAttended });
-                            triggerHaptic('light');
-                          }}
-                          className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg text-[11px] sm:text-xs font-bold border transition flex items-center gap-1 shrink-0 cursor-pointer ${
-                            entry.mangalaratiAttended
-                              ? 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300'
-                              : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-400 line-through'
-                          }`}
-                        >
-                          <span>🔥 মঙ্গল আরতি</span>
-                          {entry.mangalaratiAttended && <Check size={11} className="stroke-[2.5]" />}
-                        </button>
-
-                        {/* Bhagavatam Class */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            updateEntry(student.id, { morningClassAttended: !entry.morningClassAttended });
-                            triggerHaptic('light');
-                          }}
-                          className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg text-[11px] sm:text-xs font-bold border transition flex items-center gap-1 shrink-0 cursor-pointer ${
-                            entry.morningClassAttended
-                              ? 'bg-indigo-500/15 border-indigo-500/40 text-indigo-700 dark:text-indigo-300'
-                              : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-400 line-through'
-                          }`}
-                        >
-                          <span>📖 ভাগবত ক্লাস</span>
-                          {entry.morningClassAttended && <Check size={11} className="stroke-[2.5]" />}
-                        </button>
-
-                        {/* Wake-up 4:00 AM */}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            updateEntry(student.id, { wokeUpOnTime: !entry.wokeUpOnTime });
-                            triggerHaptic('light');
-                          }}
-                          className={`px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg text-[11px] sm:text-xs font-bold border transition flex items-center gap-1 shrink-0 cursor-pointer ${
-                            entry.wokeUpOnTime
-                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
-                              : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-400 line-through'
-                          }`}
-                        >
-                          <span>⏰ জাগরণ ৪টা</span>
-                          {entry.wokeUpOnTime && <Check size={11} className="stroke-[2.5]" />}
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Late to Morning Program: How much late time + Dropdown Reason row */}
-                    {!entry.isAbsent && !entry.morningProgramOnTime && (
-                      <div className="pt-2.5 pb-0.5 border-t border-rose-100 dark:border-rose-900/30 flex flex-col md:flex-row md:items-center gap-2">
-                        {/* 1. How much late time: Edit input (first order) + Dropdown option */}
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400 shrink-0 flex items-center gap-1">
-                            <Clock size={12} className="text-rose-500" />
-                            কতক্ষণ দেরি:
-                          </span>
-
-                          {/* Edit input (first order) */}
-                          <div className="relative flex items-center">
-                            <input
-                              type="number"
-                              min="1"
-                              max="240"
-                              value={entry.mpLateMinutes ?? ''}
-                              placeholder="15"
-                              onChange={(e) => {
-                                const raw = e.target.value;
-                                const val = raw === '' ? undefined : parseInt(raw, 10);
-                                updateEntry(student.id, { mpLateMinutes: isNaN(val as number) ? undefined : val });
-                              }}
-                              className="w-14 px-2 py-1 text-center font-bold text-xs rounded-lg bg-white dark:bg-slate-800 border border-rose-300 dark:border-rose-800 text-rose-900 dark:text-rose-200 focus:outline-none focus:ring-1 focus:ring-rose-500"
-                            />
-                            <span className="text-[11px] font-semibold text-rose-500 dark:text-rose-400 ml-1">মি.</span>
-                          </div>
-
-                          {/* Dropdown selector for late time */}
-                          <select
-                            value={entry.mpLateMinutes ?? ''}
-                            onChange={(e) => {
-                              const val = e.target.value ? parseInt(e.target.value, 10) : undefined;
-                              updateEntry(student.id, { mpLateMinutes: val });
-                              triggerHaptic('light');
-                            }}
-                            className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-800 text-slate-700 dark:text-slate-200 font-medium cursor-pointer focus:outline-none focus:ring-1 focus:ring-rose-500"
-                          >
-                            <option value="">বাছুন ▼</option>
-                            <option value="5">+৫ মি.</option>
-                            <option value="10">+১০ মি.</option>
-                            <option value="15">+১৫ মি.</option>
-                            <option value="20">+২০ মি.</option>
-                            <option value="25">+২৫ মি.</option>
-                            <option value="30">+৩০ মি.</option>
-                            <option value="45">+৪৫ মি.</option>
-                            <option value="60">+৬০ মি. (১ ঘণ্টা)</option>
-                            <option value="90">+৯০ মি.</option>
-                            <option value="120">+১২০ মি.</option>
-                          </select>
-                        </div>
-
-                        {/* Divider on desktop */}
-                        <div className="hidden md:block w-px h-5 bg-rose-200 dark:bg-rose-800/60 shrink-0" />
-
-                        {/* 2. Beside it: Cause (Dropdown reason + Edit text input) */}
-                        <div className="flex-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5">
-                          <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400 shrink-0 flex items-center gap-1">
-                            <AlertTriangle size={12} className="text-rose-500" />
-                            দেরির কারণ:
-                          </span>
-
-                          {/* Dropdown reasons */}
-                          <select
-                            value={MORNING_LATE_REASONS.includes(entry.reason || '') ? (entry.reason || '') : ''}
-                            onChange={(e) => {
-                              if (e.target.value) {
-                                updateEntry(student.id, { reason: e.target.value });
-                                triggerHaptic('light');
-                              }
-                            }}
-                            className="px-2 py-1 text-xs rounded-lg bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-800 text-slate-700 dark:text-slate-200 font-medium cursor-pointer focus:outline-none focus:ring-1 focus:ring-rose-500 shrink-0 sm:max-w-[190px]"
-                          >
-                            <option value="">কারণ বাছুন ▼</option>
-                            {MORNING_LATE_REASONS.map(r => (
-                              <option key={r} value={r}>{r}</option>
-                            ))}
-                          </select>
-
-                          {/* Editable text input for custom cause */}
-                          <input
-                            type="text"
-                            value={entry.reason || ''}
-                            placeholder="মর্নিং প্রোগ্রামে দেরির কারণ বা বিশেষ নোট..."
-                            onChange={(e) => updateEntry(student.id, { reason: e.target.value })}
-                            className="flex-1 px-3 py-1 rounded-lg bg-rose-50/50 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900/40 text-xs text-rose-900 dark:text-rose-200 focus:outline-none focus:ring-1 focus:ring-rose-500"
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Absence reason row in Morning Program */}
-                    {entry.isAbsent && (
-                      <div className="pt-2 border-t border-sky-100 dark:border-sky-900/30 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                        <span className="text-[11px] font-bold text-sky-600 dark:text-sky-400 shrink-0">
-                          ছুটির কারণ:
-                        </span>
-                        <select
-                          value={ABSENCE_REASONS_LIST.includes(entry.absenceReason || '') ? (entry.absenceReason || '') : ''}
-                          onChange={(e) => {
-                            if (e.target.value) {
-                              updateEntry(student.id, { absenceReason: e.target.value });
-                              triggerHaptic('light');
-                            }
-                          }}
-                          className="px-2.5 py-1 text-xs rounded-lg bg-white dark:bg-slate-800 border border-sky-200 dark:border-sky-800 text-slate-700 dark:text-slate-200 font-medium cursor-pointer focus:outline-none shrink-0 sm:max-w-[200px]"
-                        >
-                          <option value="">ছুটির কারণ বাছুন ▼</option>
-                          {ABSENCE_REASONS_LIST.map(r => (
-                            <option key={r} value={r}>{r}</option>
-                          ))}
-                        </select>
-                        <input
-                          type="text"
-                          value={entry.absenceReason || ''}
-                          placeholder="অনুপস্থিতির কারণ (গ্রামের বাড়ি, অসুস্থতা...)"
-                          onChange={(e) => updateEntry(student.id, { absenceReason: e.target.value })}
-                          className="flex-1 px-3 py-1 rounded-lg bg-sky-50/50 dark:bg-sky-950/20 border border-sky-200 dark:border-sky-900/40 text-xs text-sky-900 dark:text-sky-200 focus:outline-none"
-                        />
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Morning Actions Sticky Footer Bar */}
-            <div className="sticky bottom-3 z-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md p-2.5 sm:p-3 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xl flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={handleSendWhatsApp}
-                className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md transition cursor-pointer"
-              >
-                <Send size={15} />
-                <span>WhatsApp MP Report</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handlePreviewReport}
-                className="p-2.5 sm:px-3 sm:py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
-                title="Preview Report"
-              >
-                <Eye size={15} />
-                <span className="hidden sm:inline">Preview</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCopyReport}
-                className="p-2.5 sm:px-3 sm:py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
-                title="Copy Report"
-              >
-                <Copy size={15} />
-                <span className="hidden sm:inline">Copy</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSaveAll}
-                className="p-2.5 sm:px-3 sm:py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-sm transition cursor-pointer"
-                title="Save all changes to Cloud"
-              >
-                <RefreshCw size={15} className={isCloudSyncing ? 'animate-spin' : ''} />
-                <span className="hidden sm:inline">সংরক্ষণ</span>
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* ===================== MODAL 1: SANGA MATRIX & MONTHLY VERDICT MODAL ===================== */}
         {isMonthlyModalOpen && (
@@ -2446,15 +2000,90 @@ export const AshramDisciplineAudit: React.FC = () => {
           </div>
         )}
 
+        {/* ===================== MODAL 5: SANGA TIME PICKER MODAL ===================== */}
+        {timePickerTarget && (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
+            <div className="bg-white dark:bg-slate-900 rounded-[14px] border border-slate-200 dark:border-slate-700 w-full max-w-[320px] p-5 shadow-2xl space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
+                <h3 className="text-[15px] font-bold text-[#075e54] dark:text-[#25d366]">
+                  {timePickerTarget.label}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setTimePickerTarget(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-center gap-2 py-2 bg-[#f9fafb] dark:bg-slate-800/70 rounded-xl border border-slate-200 dark:border-slate-700 px-3">
+                <select
+                  value={timePickerTarget.hour}
+                  onChange={(e) => setTimePickerTarget({ ...timePickerTarget, hour: e.target.value })}
+                  className="px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-[#cfd8dc] dark:border-slate-700 text-base font-bold text-[#075e54] dark:text-[#25d366] focus:outline-none focus:border-[#25d366] cursor-pointer"
+                >
+                  {['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'].map(h => (
+                    <option key={h} value={h}>{h}</option>
+                  ))}
+                </select>
+                <span className="font-bold text-slate-400">:</span>
+                <select
+                  value={timePickerTarget.minute}
+                  onChange={(e) => setTimePickerTarget({ ...timePickerTarget, minute: e.target.value })}
+                  className="px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-[#cfd8dc] dark:border-slate-700 text-base font-bold text-[#075e54] dark:text-[#25d366] focus:outline-none focus:border-[#25d366] cursor-pointer"
+                >
+                  {Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0')).map(m => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+                <div className="flex rounded-lg border border-[#cfd8dc] dark:border-slate-700 overflow-hidden bg-white dark:bg-slate-900 ml-1">
+                  {(['AM', 'PM'] as const).map(ap => (
+                    <button
+                      key={ap}
+                      type="button"
+                      onClick={() => setTimePickerTarget({ ...timePickerTarget, ampm: ap })}
+                      className={`px-2.5 py-1.5 text-xs font-bold cursor-pointer transition ${
+                        timePickerTarget.ampm === ap
+                          ? 'bg-[#075e54] text-white'
+                          : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {ap}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTimePickerTarget(null)}
+                  className="flex-1 py-2 rounded-[8px] bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold transition cursor-pointer"
+                >
+                  {isBn ? 'বাতিল' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  onClick={applySangaTimePicker}
+                  className="flex-1 py-2 rounded-[8px] bg-[#075e54] hover:bg-[#054a42] text-white text-xs font-bold transition cursor-pointer"
+                >
+                  {isBn ? 'নির্বাচন করুন' : 'Done'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
       </div>
     </div>
   );
 };
 
-const SafeAshramDisciplineAudit: React.FC = () => {
+const SafeAshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   return (
     <ErrorBoundary fallbackTitle="শৃঙ্খলা অডিট পেইজ লোড করতে সাময়িক সমস্যা হয়েছে">
-      <AshramDisciplineAudit />
+      <AshramDisciplineAudit embedded={embedded} />
     </ErrorBoundary>
   );
 };

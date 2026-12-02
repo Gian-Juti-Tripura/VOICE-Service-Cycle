@@ -1,16 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { 
-  HeartHandshake, Send, Copy, ArrowLeft, 
+  Send, Copy, 
   Moon, Sun, CheckCircle2, 
   Flame, Share2, Calendar, BarChart3, TrendingUp,
   FileText, Check, Eye, GraduationCap, Users, Activity,
   Bell, ShieldCheck, MessageSquare, CheckCircle, Clock
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { shareToWhatsAppOrSystem } from '../../utils/shareUtils';
 import { triggerHaptic } from '../../utils/haptics';
+
+const SangaMorningNightAudit = lazy(() => import('../counselor/AshramDisciplineAudit'));
 
 export const ASHRAM_MEMBERS = [
   'Raghav Kirtan Das',
@@ -84,8 +85,8 @@ const INITIAL_STUDENT_STATUSES: StudentStatus[] = [
 export const SadhanaTracker: React.FC = () => {
   const { language } = useLanguage();
 
-  // Active View Tab: 'FORM' | 'REPORTS' | 'COUNSELOR_PORTAL'
-  const [activeTab, setActiveTab] = useState<'FORM' | 'REPORTS' | 'COUNSELOR_PORTAL'>('FORM');
+  // Active View Tab: 'FORM' | 'MORNING_NIGHT' | 'REPORTS' | 'COUNSELOR_PORTAL'
+  const [activeTab, setActiveTab] = useState<'FORM' | 'MORNING_NIGHT' | 'REPORTS' | 'COUNSELOR_PORTAL'>('FORM');
   const [reportType, setReportType] = useState<'DAILY' | 'WEEKLY' | 'MONTHLY'>('DAILY');
   const [copied, setCopied] = useState(false);
 
@@ -313,96 +314,74 @@ export const SadhanaTracker: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-8 px-4 sm:px-6 lg:px-8 transition-colors duration-300 font-sans">
-      <div className="max-w-6xl mx-auto space-y-6">
-        
-        {/* Top Back & Action Bar */}
-        <div className="flex items-center justify-between pb-1">
-          <Link 
-            to="/" 
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 hover:border-indigo-500/40 shadow-xs hover:shadow-md transition-all duration-200 group shrink-0"
-          >
-            <ArrowLeft size={15} className="group-hover:-translate-x-1 transition-transform text-indigo-600 dark:text-indigo-400" />
-            <span>{language === 'bn' ? 'হাব হোমে ফিরে যান' : 'Back to Hub Home'}</span>
-          </Link>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-bold text-slate-400 hidden sm:inline">
-              Advaita VOICE Digital Sadhana Card
-            </span>
+    <div className="min-h-screen bg-transparent text-slate-900 dark:text-slate-100 py-5 sm:py-6 px-4 sm:px-6 lg:px-8 transition-colors duration-300 font-sans">
+      <div className="max-w-6xl mx-auto space-y-5">
+
+        {/* Clean Minimal Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-200/80 dark:border-slate-800">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {language === 'bn' ? 'ডিজিটাল সাধনাপত্র' : 'Sadhana Tracker'}
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              {language === 'bn'
+                ? '১৬ মালা জপ, মঙ্গল আরতি, গ্রন্থ অধ্যয়ন ও দৈনিক সাধনা মূল্যায়ন'
+                : 'Daily japa, Mangala Arati, reading & counselor reports'}
+            </p>
           </div>
+          <span className="text-[11px] font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-500/10 px-2.5 py-1 rounded-lg border border-indigo-500/20 w-fit">
+            16 Rounds Daily
+          </span>
         </div>
 
-        {/* Hero Header with Animated Gradient Accent & Srila Prabhupada Portrait */}
-        <div className="relative overflow-hidden rounded-3xl p-6 sm:p-8 bg-gradient-to-r from-indigo-700 via-purple-700 to-indigo-900 text-white shadow-xl">
-          <div className="absolute -right-10 -bottom-10 w-48 h-48 bg-white/10 rounded-full blur-2xl pointer-events-none animate-pulse" />
-          <div className="relative z-10 flex flex-col md:flex-row items-center gap-6 justify-between">
-            <div className="space-y-2 flex-1 text-center md:text-left">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-xs font-bold backdrop-blur-md">
-                <HeartHandshake size={13} className="animate-bounce" />
-                <span>Counselor Sadhana &amp; Student Care System</span>
-              </div>
-              <h1 className="text-2xl sm:text-4xl font-black tracking-tight">
-                {language === 'bn' ? 'ডিজিটাল সাধনাপত্র ও কাউন্সেলর পোর্টাল' : 'Digital Sadhana & Counselor Portal'}
-              </h1>
-              <p className="text-xs sm:text-sm text-indigo-100 max-w-2xl leading-relaxed">
-                {language === 'bn'
-                  ? '১৬ মালা জপ, মঙ্গল আরতি, প্রাতঃকালীন গ্রন্থ অধ্যয়ন ও ভক্ত সেবার পূর্ণাঙ্গ সাধনা মূল্যায়ন ও কাউন্সেলর আশীর্বাদ।'
-                  : 'Daily 16 rounds chanting, Mangala Arati, hearing & reading evaluation with direct counselor remarks and blessings.'}
-              </p>
-            </div>
-
-            {/* Srila Prabhupada Divine Darshan Box */}
-            <div className="relative shrink-0 flex flex-col items-center">
-              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 border-amber-300 shadow-2xl ring-4 ring-amber-400/25">
-                <img
-                  src="/assets/srila_prabhupada_white.png"
-                  alt="His Divine Grace A.C. Bhaktivedanta Swami Srila Prabhupada"
-                  className="w-full h-full object-cover object-top"
-                />
-              </div>
-              <div className="mt-1 px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[8.5px] font-black uppercase tracking-wider shadow-md">
-                16 Rounds Daily
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Top Navigation Tabs */}
-        <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 flex-wrap">
+        {/* Clean Segmented Navigation Tabs */}
+        <div className="flex items-center gap-1.5 flex-wrap">
           <button
             onClick={() => setActiveTab('FORM')}
-            className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               activeTab === 'FORM'
-                ? 'bg-indigo-600 text-white shadow-md scale-102'
-                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 border border-slate-200 dark:border-slate-800'
+                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
             }`}
           >
             <FileText size={14} />
-            <span>{language === 'bn' ? '📝 সাধনা এন্ট্রি ফর্ম ও লাইভ প্রিভিউ' : '📝 Sadhana Form & Live Preview'}</span>
+            <span>{language === 'bn' ? 'সাধনা এন্ট্রি ও প্রিভিউ' : 'Sadhana Form & Preview'}</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('MORNING_NIGHT')}
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              activeTab === 'MORNING_NIGHT'
+                ? 'bg-[#075e54] text-white shadow-xs ring-1 ring-[#25d366]/60'
+                : 'bg-white dark:bg-slate-900 text-[#075e54] dark:text-[#25d366] hover:bg-[#e8f5e9] dark:hover:bg-emerald-950/40 border border-[#c8e6c9] dark:border-emerald-800/60'
+            }`}
+          >
+            <Clock size={14} />
+            <span>{language === 'bn' ? 'সকাল ও রাতের রিপোর্ট' : 'Morning & Night'}</span>
           </button>
 
           <button
             onClick={() => setActiveTab('REPORTS')}
-            className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               activeTab === 'REPORTS'
-                ? 'bg-indigo-600 text-white shadow-md scale-102'
-                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 border border-slate-200 dark:border-slate-800'
+                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
             }`}
           >
             <Share2 size={14} />
-            <span>{language === 'bn' ? '📲 কাউন্সেলর ৩টি রিপোর্ট' : '📲 3 WhatsApp Reports'}</span>
+            <span>{language === 'bn' ? 'হোয়াটসঅ্যাপ রিপোর্ট' : 'WhatsApp Reports'}</span>
           </button>
 
           <button
             onClick={() => setActiveTab('COUNSELOR_PORTAL')}
-            className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               activeTab === 'COUNSELOR_PORTAL'
-                ? 'bg-indigo-600 text-white shadow-md scale-102'
-                : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 border border-amber-500/30'
+                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
+                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800'
             }`}
           >
             <ShieldCheck size={14} />
-            <span>{language === 'bn' ? '👨‍🏫 কাউন্সেলর ম্যানেজমেন্ট পোর্টাল' : '👨‍🏫 Counselor Management Portal'}</span>
+            <span>{language === 'bn' ? 'কাউন্সেলর পোর্টাল' : 'Counselor Portal'}</span>
           </button>
         </div>
 
@@ -1283,6 +1262,21 @@ export const SadhanaTracker: React.FC = () => {
               </div>
             </div>
 
+          </div>
+        )}
+
+        {/* ================= TAB 4: SANGA MORNING & NIGHT REPORT ================= */}
+        {activeTab === 'MORNING_NIGHT' && (
+          <div className="animate-in fade-in duration-200">
+            <Suspense
+              fallback={
+                <div className="py-12 text-center text-xs font-semibold text-[#075e54] dark:text-[#25d366]">
+                  {language === 'bn' ? 'রিপোর্ট লোড হচ্ছে...' : 'Loading Morning & Night Report...'}
+                </div>
+              }
+            >
+              <SangaMorningNightAudit embedded />
+            </Suspense>
           </div>
         )}
 

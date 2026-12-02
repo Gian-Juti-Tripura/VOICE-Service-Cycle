@@ -15,11 +15,29 @@ export interface ManagerAnnouncement {
   actionRequiredBn?: string;
 }
 
-const STORAGE_KEY = 'advaita_voice_real_notices_v2';
+export const NOTICES_STORAGE_KEY = 'advaita_voice_real_notices_v2';
+export const NOTICES_UPDATED_EVENT = 'advaita_notices_updated';
+
+const broadcastCrossTab = () => {
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel('advaita_voice_notices_channel');
+      ch.postMessage({ type: NOTICES_UPDATED_EVENT });
+      ch.close();
+    }
+  } catch {
+    // Fallback handled cleanly by storage event
+  }
+};
+
+export const notifyNoticesUpdated = (): void => {
+  window.dispatchEvent(new Event(NOTICES_UPDATED_EVENT));
+  broadcastCrossTab();
+};
 
 export const getStoredNotices = (): ManagerAnnouncement[] => {
   try {
-    const data = localStorage.getItem(STORAGE_KEY);
+    const data = localStorage.getItem(NOTICES_STORAGE_KEY);
     if (!data) return [];
     return JSON.parse(data);
   } catch (e) {
@@ -30,8 +48,8 @@ export const getStoredNotices = (): ManagerAnnouncement[] => {
 
 export const saveStoredNotices = (notices: ManagerAnnouncement[]): void => {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(notices));
-    window.dispatchEvent(new Event('advaita_notices_updated'));
+    localStorage.setItem(NOTICES_STORAGE_KEY, JSON.stringify(notices));
+    notifyNoticesUpdated();
   } catch (e) {
     console.error('Error saving notices:', e);
   }
@@ -42,11 +60,29 @@ export const addStoredNotice = (newNotice: Omit<ManagerAnnouncement, 'id' | 'dat
   const noticeItem: ManagerAnnouncement = {
     ...newNotice,
     id: 'notice_' + Date.now(),
-    date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+    date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
   };
   const updated = [noticeItem, ...notices];
   saveStoredNotices(updated);
   return noticeItem;
+};
+
+/**
+ * Insert a remote/synced announcement if it does not already exist (deduped by id or title+date).
+ * Returns true if newly inserted.
+ */
+export const upsertExternalNotice = (incoming: ManagerAnnouncement): boolean => {
+  const notices = getStoredNotices();
+  const alreadyExists = notices.some(
+    n =>
+      n.id === incoming.id ||
+      (n.titleEn === incoming.titleEn && n.descEn === incoming.descEn && n.date === incoming.date),
+  );
+  if (alreadyExists) return false;
+
+  const updated = [incoming, ...notices].slice(0, 50);
+  saveStoredNotices(updated);
+  return true;
 };
 
 export const deleteStoredNotice = (id: string): void => {

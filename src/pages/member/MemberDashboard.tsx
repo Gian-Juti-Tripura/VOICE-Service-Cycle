@@ -1,15 +1,15 @@
 import { ServiceCycleHeader } from '../../components/layout/ServiceCycleHeader';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Calendar, Bell, ShieldCheck, Clock, Sparkles } from 'lucide-react';
+import { Calendar, Bell, ShieldCheck, Clock, Camera } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { localDb } from '../../utils/localDb';
 import { useSupabaseSync } from '../../hooks/useSupabaseSync';
 import type { Member, DailyAssignment } from '../../types';
 import { calculateDailyAssignments } from '../../utils/cycleEngine';
+import { dispatchSystemPushNotification } from '../../services/unifiedNotificationService';
 
-import { LocalNotifications } from '@capacitor/local-notifications';
 import { UserProfileModal } from '../../components/profile/UserProfileModal';
 import { getUserProfile, PROFILE_UPDATED_EVENT, type UserProfileState } from '../../utils/userProfile';
 
@@ -57,34 +57,17 @@ const MemberDashboard: React.FC = () => {
   });
 
   const handleTestNotification = async () => {
-    try {
-      let permStatus = await LocalNotifications.checkPermissions();
-      if (permStatus.display !== 'granted') {
-        permStatus = await LocalNotifications.requestPermissions();
-      }
-      if (permStatus.display !== 'granted') {
-        alert("Notification permission denied!");
-        return;
-      }
-      
-      const fireDate = new Date();
-      fireDate.setSeconds(fireDate.getSeconds() + 10);
-      
-      await LocalNotifications.schedule({
-        notifications: [{
-          id: Math.floor(fireDate.getTime() / 1000),
-          title: "Advaita VOICE Seva Alert",
-          body: "It works! Your daily seva notifications are ready.",
-          schedule: { at: fireDate },
-          smallIcon: "ic_stat_onesignal_default",
-          sound: "default"
-        }]
-      });
-      alert("Test notification scheduled! Please MINIMIZE the app now and wait 10 seconds.");
-    } catch (err) {
-      console.error(err);
-      alert("Error scheduling test notification.");
-    }
+    await dispatchSystemPushNotification({
+      title: language === 'bn' ? 'অদ্বৈত ভয়েস সেবা সতর্কতা' : 'Advaita VOICE Seva Alert',
+      body:
+        language === 'bn'
+          ? 'সেবা নোটিফিকেশন সিস্টেম সঠিকভাবে কাজ করছে!'
+          : 'Your daily seva notification alerts are active!',
+      url: '/service-cycle',
+      tag: `test-seva-${Date.now()}`,
+      interactivePermission: true,
+      bypassCategoryCheck: true,
+    });
   };
 
   const loadData = async () => {
@@ -265,40 +248,32 @@ const MemberDashboard: React.FC = () => {
         
         <ServiceCycleHeader />
         
-        {/* Hero Greeting Box (Unified Royal Saffron & Slate Luxury Theme) */}
-        <div className="relative overflow-hidden rounded-[32px] p-6 sm:p-8 bg-gradient-to-br from-indigo-950 via-slate-900 to-amber-950 text-white shadow-xl border border-white/15">
-          <div className="absolute -right-12 -bottom-12 w-64 h-64 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
-          
-          <div className="relative z-10 space-y-3 text-center sm:text-left">
-            <div className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-white/10 text-amber-300 font-mono text-[10.5px] font-extrabold uppercase tracking-wider border border-white/15">
-              <Sparkles size={12} className="text-amber-400" />
-              <span>Advaita VOICE • University of Chittagong</span>
-            </div>
-            
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-white tracking-tight">
+        {/* Clean Status Bar replacing loud gradient box */}
+        <div className="rounded-xl p-4 sm:p-5 bg-white/90 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
               {t('member.greeting')}
-            </h1>
-            
-            <p className="text-xs sm:text-sm text-amber-200/90 font-serif italic">
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {todayStr}
             </p>
-            
-            <div className="pt-2 flex flex-wrap gap-2.5 justify-center sm:justify-start">
-              <Link 
-                to="/manager" 
-                className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white border border-white/20 px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-xs"
-              >
-                <Calendar size={14} className="text-amber-300" />
-                <span>{language === 'bn' ? 'সম্পূর্ণ সেবা সূচি দেখুন' : 'View Full Schedule'}</span>
-              </Link>
-              <button 
-                onClick={handleTestNotification} 
-                className="inline-flex items-center gap-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black px-4 py-2 rounded-xl text-xs transition-all shadow-md cursor-pointer"
-              >
-                <Bell size={14} className="text-slate-950" />
-                <span>{language === 'bn' ? 'টেস্ট নোটিফিকেশন' : 'Test Notification'}</span>
-              </button>
-            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <Link 
+              to="/manager" 
+              className="inline-flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors"
+            >
+              <Calendar size={13} className="text-amber-600 dark:text-amber-400" />
+              <span>{language === 'bn' ? 'সম্পূর্ণ সেবা সূচি' : 'Full Schedule'}</span>
+            </Link>
+            <button 
+              onClick={handleTestNotification} 
+              className="inline-flex items-center gap-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer"
+            >
+              <Bell size={13} />
+              <span>{language === 'bn' ? 'টেস্ট নোটিফিকেশন' : 'Test Alert'}</span>
+            </button>
           </div>
         </div>
 
@@ -320,8 +295,8 @@ const MemberDashboard: React.FC = () => {
                       alt={userProfile.displayName} 
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform" 
                     />
-                    <span className="absolute bottom-0 right-0 p-1 bg-amber-500 text-slate-950 rounded-tl-lg text-[9px] shadow-xs">
-                      📷
+                    <span className="absolute bottom-0 right-0 p-1 bg-slate-900/80 text-white rounded-tl-lg">
+                      <Camera size={11} />
                     </span>
                   </div>
                   <div>

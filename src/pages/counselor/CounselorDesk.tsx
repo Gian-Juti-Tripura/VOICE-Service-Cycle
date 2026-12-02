@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { 
-  ShieldCheck, 
-  Send, ArrowLeft,
+  Send,
   User,
   MessageSquare, Search
 } from 'lucide-react';
@@ -299,39 +298,24 @@ export const CounselorDesk: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-8 px-4 sm:px-6 lg:px-8 font-sans">
-      <div className="max-w-6xl mx-auto space-y-6">
-        
-        {/* Top Back Navigation */}
-        <div className="flex items-center justify-between pb-1">
-          <Link 
-            to="/" 
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 shadow-xs hover:shadow-md transition-all duration-200 group shrink-0"
-          >
-            <ArrowLeft size={15} className="group-hover:-translate-x-1 transition-transform text-indigo-600 dark:text-indigo-400" />
-            <span>{language === 'bn' ? 'হাব হোমে ফিরে যান' : 'Back to Hub Home'}</span>
-          </Link>
-          <span className="text-[11px] font-bold text-slate-400 hidden sm:inline">
-            Advaita VOICE Counselor Mentorship Hub
-          </span>
-        </div>
+    <div className="min-h-screen bg-transparent text-slate-900 dark:text-slate-100 py-5 sm:py-6 px-4 sm:px-6 lg:px-8 font-sans">
+      <div className="max-w-6xl mx-auto space-y-5">
 
-        {/* Hero Header */}
-        <div className="relative overflow-hidden rounded-3xl p-6 sm:p-8 bg-gradient-to-r from-amber-600 via-orange-600 to-indigo-900 text-white shadow-xl">
-          <div className="relative z-10 space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-xs font-bold backdrop-blur-md">
-              <ShieldCheck size={14} />
-              <span>Counselor Sadhana Audit &amp; Care Desk</span>
-            </div>
-            <h1 className="text-2xl sm:text-4xl font-black tracking-tight">
-              {language === 'bn' ? 'কাউন্সেলর সাধনা অডিট ও কেয়ার ডেস্ক' : 'Counselor Sadhana Audit & Care Desk'}
+        {/* Clean Minimal Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-200/80 dark:border-slate-800">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {language === 'bn' ? 'কাউন্সেলর কেয়ার ডেস্ক' : 'Counselor Care Desk'}
             </h1>
-            <p className="text-xs sm:text-sm text-amber-100 max-w-2xl leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
               {language === 'bn'
-                ? '১২ জন শিক্ষার্থীর সাধনা যাচাই করুন, ব্যক্তিগত মন্তব্য ও আশীর্বাদ পাঠান এবং ১-ট্যাপে হোয়াটসঅ্যাপ ফলো-আপ করুন।'
-                : `Review 12 counsellees' daily sadhana submissions, provide individual feedback and send 1-tap WhatsApp blessings.`}
+                ? 'শিক্ষার্থীদের সাধনা যাচাই ও ব্যক্তিগত ফলো-আপ'
+                : 'Review daily sadhana submissions & send follow-ups'}
             </p>
           </div>
+          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200/80 dark:border-slate-700 w-fit">
+            12 Students
+          </span>
         </div>
 
         {/* Counselor Selector & Global Actions Bar */}

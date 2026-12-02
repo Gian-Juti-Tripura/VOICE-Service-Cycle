@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
+import { 
+  Search, Copy
+} from 'lucide-react';
 import { PREACHER_QA_LIST, SHLOKA_BOX, type PreacherQA, type ShlokaEntry } from '../../data/preachersData';
 import { useLanguage } from '../../context/LanguageContext';
-import { 
-  Search, Sparkles, Copy, ArrowLeft
-} from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 
 export const PreachersToolkit: React.FC = () => {
@@ -35,54 +34,42 @@ export const PreachersToolkit: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-8 px-4 sm:px-6 lg:px-8 transition-colors duration-300">
-      <div className="max-w-5xl mx-auto space-y-6">
-        <div className="flex items-center justify-between pb-1">
-          <Link 
-            to="/" 
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-violet-600 dark:hover:text-violet-400 hover:border-violet-500/40 shadow-xs hover:shadow-sm transition-all group shrink-0"
-          >
-            <ArrowLeft size={15} className="group-hover:-translate-x-1 transition-transform text-violet-600 dark:text-violet-400" />
-            <span>{language === 'bn' ? 'হাব হোমে ফিরে যান' : 'Back to Hub Home'}</span>
-          </Link>
-          <span className="text-[11px] font-bold text-slate-400 hidden sm:inline">
-            {language === 'bn' ? 'প্রচারক টুলকিট ও শ্লোক' : 'Preacher’s Pocket Toolkit'}
+    <div className="min-h-screen bg-transparent text-slate-900 dark:text-slate-100 py-5 sm:py-6 px-4 sm:px-6 lg:px-8 transition-colors duration-300">
+      <div className="max-w-5xl mx-auto space-y-5">
+
+        {/* Clean Minimal Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-200/80 dark:border-slate-800">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {language === 'bn' ? 'প্রচারক প্রশ্নোত্তর ও শ্লোক' : 'Preacher Toolkit'}
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              {language === 'bn'
+                ? 'ক্যাম্পাস প্রচারের প্রশ্নোত্তর ও শ্লোক ভান্ডার'
+                : 'Campus Q&A defense guide & Sanskrit shloka reference'}
+            </p>
+          </div>
+          <span className="text-[11px] font-medium text-violet-700 dark:text-violet-300 bg-violet-500/10 px-2.5 py-1 rounded-lg border border-violet-500/20 w-fit">
+            Campus Outreach
           </span>
         </div>
 
-        <div className="relative overflow-hidden rounded-3xl p-6 sm:p-8 bg-gradient-to-r from-violet-700 via-fuchsia-700 to-violet-900 text-white shadow-xl">
-          <div className="relative z-10 space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-xs font-bold backdrop-blur-md">
-              <Sparkles size={13} />
-              <span>Campus Preachers • Instant Q&amp;A Defense &amp; Shloka Bank</span>
-            </div>
-            <h1 className="text-2xl sm:text-4xl font-black tracking-tight">
-              {language === 'bn' ? 'প্রচারক প্রশ্নোত্তর ও শ্লোক ভান্ডার' : 'Preacher’s Pocket Toolkit & Shloka Box'}
-            </h1>
-            <p className="text-xs sm:text-sm text-violet-100 max-w-2xl leading-relaxed">
-              {language === 'bn'
-                ? 'বিশ্ববিদ্যালয় ও কলেজ ক্যাম্পাসে প্রচারের জন্য বিজ্ঞান, সৃষ্টি, কর্মফল ও ধর্ম বিষয়ক যুক্তিপূর্ণ উত্তর এবং আবশ্যক শ্লোক।'
-                : 'Logical answers on science, karma, purpose of life, and essential Sanskrit verses for discussions and debates.'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 max-w-sm">
           <button 
             onClick={() => setActiveTab('QA')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-              activeTab === 'QA' ? 'bg-violet-600 text-white shadow-md' : 'text-slate-600 dark:text-slate-400'
+            className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              activeTab === 'QA' ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm' : 'text-slate-500 dark:text-slate-400'
             }`}
           >
-            ❓ Campus Q&amp;A Defense Guide
+            {language === 'bn' ? 'প্রশ্নোত্তর' : 'Q&A Guide'}
           </button>
           <button 
             onClick={() => setActiveTab('SHLOKA')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-              activeTab === 'SHLOKA' ? 'bg-violet-600 text-white shadow-md' : 'text-slate-600 dark:text-slate-400'
+            className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              activeTab === 'SHLOKA' ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm' : 'text-slate-500 dark:text-slate-400'
             }`}
           >
-            🪷 Shloka Box (Verse Bank)
+            {language === 'bn' ? 'শ্লোক ভান্ডার' : 'Shloka Box'}
           </button>
         </div>
 

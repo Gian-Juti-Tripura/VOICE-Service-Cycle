@@ -563,6 +563,70 @@
   text-shadow: 0 0 12px var(--advaita-glow), 0 0 2px var(--advaita-primary);
 }
 
+/* Classical Latin Capitals for VOICE Full Form */
+.font-full-form {
+  font-family: 'Marcellus', 'Cinzel', 'Noto Serif Bengali', Georgia, serif;
+}
+
+/* Stylish Calligraphic Latin Italic Motto (Font-Only with Subtle Theme Glow) */
+.font-motto-italic {
+  font-family: 'Cormorant Garamond', 'Playfair Display', 'Noto Serif Bengali', Georgia, serif;
+  font-style: italic;
+  letter-spacing: 0.035em;
+  text-shadow: 0 1px 14px var(--advaita-glow);
+}
+
+/* Trapezoidal Spiritual Darshan Windows (Short side near center logo, long side outward) */
+@keyframes deitySlideLeft {
+  0% {
+    opacity: 0;
+    transform: translateX(22px) scale(0.82);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes deitySlideRight {
+  0% {
+    opacity: 0;
+    transform: translateX(-22px) scale(0.82);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.deity-window-wrap-left {
+  filter: drop-shadow(0 4px 12px var(--advaita-glow));
+  animation: deitySlideLeft 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: transform 0.2s ease;
+}
+
+.deity-window-wrap-left:hover {
+  transform: translateX(-2px) scale(1.05);
+}
+
+.deity-window-wrap-right {
+  filter: drop-shadow(0 4px 12px var(--advaita-glow));
+  animation: deitySlideRight 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: transform 0.2s ease;
+}
+
+.deity-window-wrap-right:hover {
+  transform: translateX(2px) scale(1.05);
+}
+
+.deity-window-left {
+  clip-path: polygon(0% 0%, 100% 19%, 100% 81%, 0% 100%);
+}
+
+.deity-window-right {
+  clip-path: polygon(0% 19%, 100% 0%, 100% 100%, 0% 81%);
+}
+
 /* Natural Shimmering Golden Slogan */
 @keyframes gold-shimmer {
   0% { background-position: -200% 0; }

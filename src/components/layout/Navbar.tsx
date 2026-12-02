@@ -3,11 +3,18 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { getStoredNotices, type ManagerAnnouncement } from '../../utils/noticesStore';
+import {
+  getStoredNotices,
+  NOTICES_STORAGE_KEY,
+  NOTICES_UPDATED_EVENT,
+  type ManagerAnnouncement,
+} from '../../utils/noticesStore';
+import { diffDaysLocal, formatLocalYMD } from '../../utils/notificationPrefs';
+import { isPushPermissionGranted, requestPushPermission } from '../../utils/onesignal';
 import { 
   Sun, Moon, Globe, LogOut, User,
-  Sparkles, Bell, Menu, X, CheckCircle2,
-  Settings, ArrowRight, Calendar, Megaphone, AlertCircle, Palette
+  Bell, Menu, X, CheckCircle2,
+  Settings, ArrowRight, Calendar, Megaphone, Palette
 } from 'lucide-react';
 import { NotificationSettingsModal } from '../notifications/NotificationSettingsModal';
 import { UserProfileModal } from '../profile/UserProfileModal';
@@ -53,15 +60,8 @@ const formatCalendarBadgeDate = (dateStr: string, lang: 'en' | 'bn'): string => 
 };
 
 const getUpcomingCalendarNotifications = (): DynamicNotification[] => {
-  const d = new Date();
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  const todayStr = `${year}-${month}-${day}`;
-
-  const tm = new Date();
-  tm.setDate(tm.getDate() + 1);
-  const tomorrowStr = `${tm.getFullYear()}-${String(tm.getMonth() + 1).padStart(2, '0')}-${String(tm.getDate()).padStart(2, '0')}`;
+  const now = new Date();
+  const todayStr = formatLocalYMD(now);
 
   let upcoming = CALENDAR_2026_DATA.filter(ev => ev.date >= todayStr);
   if (upcoming.length === 0) {
@@ -75,8 +75,9 @@ const getUpcomingCalendarNotifications = (): DynamicNotification[] => {
   const festivalNotifs: DynamicNotification[] = selected.map(ev => {
     const dateEn = formatCalendarBadgeDate(ev.date, 'en');
     const dateBn = formatCalendarBadgeDate(ev.date, 'bn');
-    const isToday = ev.date === todayStr;
-    const isTomorrow = ev.date === tomorrowStr;
+    const daysUntil = diffDaysLocal(ev.date, now);
+    const isToday = daysUntil === 0;
+    const isTomorrow = daysUntil === 1;
 
     let timeEn = dateEn;
     let timeBn = dateBn;
@@ -86,6 +87,9 @@ const getUpcomingCalendarNotifications = (): DynamicNotification[] => {
     } else if (isTomorrow) {
       timeEn = `Tomorrow • ${dateEn}`;
       timeBn = `আগামীকাল • ${dateBn}`;
+    } else if (daysUntil > 1 && daysUntil <= 7) {
+      timeEn = `In ${daysUntil} days • ${dateEn}`;
+      timeBn = `${daysUntil} দিন পর • ${dateBn}`;
     }
 
     return {
@@ -98,8 +102,8 @@ const getUpcomingCalendarNotifications = (): DynamicNotification[] => {
       timeBn,
       read: false,
       type: (ev.type === 'EKADASHI' ? 'EKADASHI' : 'FESTIVAL') as DynamicNotification['type'],
-      priority: (ev.type === 'EKADASHI' || isToday || isTomorrow) ? 'HIGH' : 'NORMAL',
-      link: '/calendar'
+      priority: ev.type === 'EKADASHI' || (daysUntil >= 0 && daysUntil <= 3) ? 'HIGH' : 'NORMAL',
+      link: '/calendar',
     };
   });
 
@@ -170,14 +174,42 @@ export const Navbar: React.FC = () => {
   });
 
   const [storedNotices, setStoredNotices] = useState<ManagerAnnouncement[]>(() => getStoredNotices());
+  const [hasPushPerm, setHasPushPerm] = useState<boolean>(() => isPushPermissionGranted());
 
-  // Listen for real-time notice posting events
+  useEffect(() => {
+    if (notifOpen) {
+      setHasPushPerm(isPushPermissionGranted());
+    }
+  }, [notifOpen]);
+
+  // Listen for real-time + cross-tab notice updates
   useEffect(() => {
     const updateNotices = () => {
       setStoredNotices(getStoredNotices());
     };
-    window.addEventListener('advaita_notices_updated', updateNotices);
-    return () => window.removeEventListener('advaita_notices_updated', updateNotices);
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === NOTICES_STORAGE_KEY) {
+        updateNotices();
+      }
+    };
+    window.addEventListener(NOTICES_UPDATED_EVENT, updateNotices);
+    window.addEventListener('storage', handleStorage);
+
+    let channel: BroadcastChannel | null = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      try {
+        channel = new BroadcastChannel('advaita_voice_notices_channel');
+        channel.onmessage = updateNotices;
+      } catch {
+        // Fallback handled via storage event
+      }
+    }
+
+    return () => {
+      window.removeEventListener(NOTICES_UPDATED_EVENT, updateNotices);
+      window.removeEventListener('storage', handleStorage);
+      if (channel) channel.close();
+    };
   }, []);
 
   // Build combined live notifications (Posted notices at top, then dynamic upcoming festivals & seva)
@@ -234,7 +266,7 @@ export const Navbar: React.FC = () => {
     { to: '/sadhana', labelEn: 'Sadhana', labelBn: 'সাধনাপত্র' },
     { to: '/service-cycle', labelEn: 'Service Cycle', labelBn: 'সেবাক্রম' },
     { to: '/management', labelEn: 'Advaita Org', labelBn: 'পরিচালনা' },
-    { to: '/preaching', labelEn: 'Preachers', labelBn: 'প্রচারক' },
+    { to: '/explore', labelEn: 'Explore', labelBn: 'এক্সপ্লোর' },
   ];
 
   const NavLink = ({ to, labelEn, labelBn }: { to: string, labelEn: string, labelBn: string }) => {
@@ -331,32 +363,29 @@ export const Navbar: React.FC = () => {
                   onClick={() => setNotifOpen(false)} 
                 />
 
-                {/* Solid Opaque Centered Modal Container */}
+                {/* Compact Conventional Notifications Modal */}
                 <div 
-                  className="relative w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700/80 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.6)] z-10 p-4 sm:p-5 animate-scale-in max-h-[85vh] flex flex-col space-y-3 my-auto"
+                  className="relative w-full max-w-sm rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl z-10 overflow-hidden animate-scale-in max-h-[85vh] flex flex-col my-auto"
                   onClick={(e) => e.stopPropagation()}
                 >
                   
                   {/* Header */}
-                  <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 shrink-0">
+                  <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200/80 dark:border-slate-800 shrink-0">
                     <div className="flex items-center gap-2">
-                      <div className="p-1.5 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                        <Sparkles size={14} />
-                      </div>
-                      <h4 className="text-xs sm:text-sm font-black uppercase tracking-wider text-slate-900 dark:text-white">
-                        {language === 'bn' ? 'বিজ্ঞপ্তি ও অ্যালার্ট' : 'Notifications & Alerts'}
+                      <h4 className="text-sm font-semibold text-slate-900 dark:text-white">
+                        {language === 'bn' ? 'বিজ্ঞপ্তি' : 'Notifications'}
                       </h4>
                       {unreadCount > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black shadow-xs">
+                        <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-semibold leading-none">
                           {unreadCount}
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1">
                       {unreadCount > 0 && (
                         <button 
                           onClick={markAllAsRead} 
-                          className="px-2 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-black text-rose-600 hover:underline dark:text-rose-400 cursor-pointer"
+                          className="px-2 py-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-medium text-emerald-700 dark:text-emerald-400 cursor-pointer"
                         >
                           {language === 'bn' ? 'সব পঠিত' : 'Mark read'}
                         </button>
@@ -367,24 +396,43 @@ export const Navbar: React.FC = () => {
                           setSettingsOpen(true);
                         }}
                         title="Notification Settings"
-                        className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-amber-500 transition-colors cursor-pointer"
+                        className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer"
                       >
-                        <Settings size={15} />
+                        <Settings size={14} />
                       </button>
                       <button
                         onClick={() => setNotifOpen(false)}
                         title="Close"
-                        className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                        className="p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors cursor-pointer"
                       >
-                        <X size={16} />
+                        <X size={15} />
                       </button>
                     </div>
                   </div>
 
-                  {/* Notification Items List (Solid, high contrast cards) */}
-                  <div className="space-y-2.5 overflow-y-auto pr-1 flex-1 max-h-[60vh]">
+                  {/* Permission Bar (Shown only if device push isn't granted yet) */}
+                  {!hasPushPerm && (
+                    <div className="px-4 py-2 bg-amber-500/10 border-b border-amber-500/20 flex items-center justify-between gap-2 shrink-0">
+                      <span className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
+                        {language === 'bn' ? 'ডিভাইস পুশ সতর্কতা চালু করুন' : 'Enable device push alerts'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const ok = await requestPushPermission();
+                          setHasPushPerm(ok);
+                        }}
+                        className="px-2.5 py-1 rounded-md bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-[10.5px] font-semibold cursor-pointer shrink-0"
+                      >
+                        {language === 'bn' ? 'চালু করুন' : 'Allow'}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Notification Items List */}
+                  <div className="p-3 space-y-2 overflow-y-auto flex-1 max-h-[60vh]">
                     {notifications.length === 0 ? (
-                      <div className="p-8 text-center text-xs text-slate-400">
+                      <div className="p-6 text-center text-xs text-slate-400">
                         {language === 'bn' ? 'কোনো নতুন বিজ্ঞপ্তি নেই' : 'No new notifications'}
                       </div>
                     ) : (
@@ -392,64 +440,37 @@ export const Navbar: React.FC = () => {
                         <div 
                           key={n.id} 
                           onClick={() => handleNotificationClick(n)}
-                          className={`p-3.5 rounded-2xl border text-xs transition-all cursor-pointer shadow-xs ${
+                          className={`p-3 rounded-lg border text-xs transition-colors cursor-pointer ${
                             n.read 
-                              ? 'bg-slate-50 dark:bg-slate-800/60 border-slate-200/80 dark:border-slate-700/60 opacity-85 hover:opacity-100' 
-                              : n.priority === 'HIGH'
-                              ? 'bg-rose-50/80 dark:bg-slate-800 border-rose-300 dark:border-rose-900/80 ring-1 ring-rose-500/20' 
-                              : 'bg-amber-50/80 dark:bg-slate-800 border-amber-300 dark:border-amber-900/80 ring-1 ring-amber-500/20'
+                              ? 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200/80 dark:border-slate-800 opacity-80 hover:opacity-100' 
+                              : 'bg-white dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 shadow-sm'
                           }`}
                         >
-                          {/* Card Top: Department / Incharge Pill & Unread indicator */}
-                          <div className="flex items-center justify-between gap-2 mb-1.5">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              {n.type === 'ANNOUNCEMENT' ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-600 text-white font-black text-[9px] uppercase tracking-wider">
-                                  <Megaphone size={9} />
-                                  <span>{language === 'bn' ? n.roleTitleBn : n.roleTitleEn}</span>
-                                </span>
-                              ) : n.type === 'FESTIVAL' ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-600 text-white font-black text-[9px] uppercase tracking-wider">
-                                  <Calendar size={9} />
-                                  <span>{language === 'bn' ? 'উৎসব' : 'Festival'}</span>
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-600 text-white font-black text-[9px] uppercase tracking-wider">
-                                  <AlertCircle size={9} />
-                                  <span>{language === 'bn' ? 'সেবা' : 'Seva'}</span>
-                                </span>
-                              )}
-
-                              {n.inchargeBn && (
-                                <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
-                                  • {language === 'bn' ? n.inchargeBn : n.inchargeEn}
-                                </span>
-                              )}
-                            </div>
-
-                            {!n.read && (
-                              <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0 animate-pulse" />
-                            )}
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                              {n.type === 'ANNOUNCEMENT'
+                                ? (language === 'bn' ? n.roleTitleBn : n.roleTitleEn)
+                                : n.type === 'FESTIVAL' || n.type === 'EKADASHI'
+                                  ? (language === 'bn' ? 'উৎসব' : 'Festival')
+                                  : (language === 'bn' ? 'সেবা' : 'Seva')}
+                              {n.inchargeBn ? ` • ${language === 'bn' ? n.inchargeBn : n.inchargeEn}` : ''}
+                            </span>
+                            {!n.read && <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />}
                           </div>
 
-                          {/* Notice Title */}
-                          <h5 className="font-black text-xs sm:text-[13px] text-slate-900 dark:text-white leading-snug mb-1">
+                          <h5 className="font-semibold text-xs text-slate-900 dark:text-white leading-snug">
                             {language === 'bn' ? n.titleBn : n.titleEn}
                           </h5>
 
-                          {/* Notice Description */}
-                          <p className="text-slate-600 dark:text-slate-300 text-[11px] leading-relaxed mb-2 font-normal line-clamp-2">
+                          <p className="text-slate-500 dark:text-slate-400 text-[11px] leading-snug mt-0.5 line-clamp-2">
                             {language === 'bn' ? n.descBn : n.descEn}
                           </p>
 
-                          {/* Card Footer: Timestamp & Action Link */}
-                          <div className="flex items-center justify-between text-[10px] font-bold pt-1.5 border-t border-slate-200/60 dark:border-slate-700/60">
-                            <span className="text-slate-400 dark:text-slate-500 font-mono">
-                              {language === 'bn' ? n.timeBn : n.timeEn}
-                            </span>
-                            <span className="flex items-center gap-1 text-rose-600 dark:text-amber-400 font-black">
-                              <span>{language === 'bn' ? 'বিস্তারিত দেখুন' : 'View Details'}</span>
-                              <ArrowRight size={11} />
+                          <div className="flex items-center justify-between text-[10px] text-slate-400 dark:text-slate-500 mt-2">
+                            <span className="font-mono">{language === 'bn' ? n.timeBn : n.timeEn}</span>
+                            <span className="text-emerald-700 dark:text-emerald-400 font-medium inline-flex items-center gap-0.5">
+                              <span>{language === 'bn' ? 'দেখুন' : 'View'}</span>
+                              <ArrowRight size={10} />
                             </span>
                           </div>
                         </div>
@@ -457,23 +478,23 @@ export const Navbar: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Quick Action Footer */}
-                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs shrink-0">
+                  {/* Footer Links */}
+                  <div className="px-4 py-2.5 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 grid grid-cols-2 gap-2 text-xs shrink-0">
                     <Link
                       to="/announcements"
                       onClick={() => setNotifOpen(false)}
-                      className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 hover:text-rose-600 text-slate-700 dark:text-slate-300 text-[11px] font-bold flex items-center gap-1.5 transition-colors"
+                      className="py-1.5 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors"
                     >
-                      <Megaphone size={12} className="text-rose-500" />
-                      <span>{language === 'bn' ? 'সকল নোটিশ বোর্ড' : 'All Notices Board'}</span>
+                      <Megaphone size={12} />
+                      <span>{language === 'bn' ? 'সকল নোটিশ' : 'All Notices'}</span>
                     </Link>
                     <Link
                       to="/calendar"
                       onClick={() => setNotifOpen(false)}
-                      className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 hover:text-teal-600 text-slate-700 dark:text-slate-300 text-[11px] font-bold flex items-center gap-1.5 transition-colors"
+                      className="py-1.5 px-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-medium flex items-center justify-center gap-1.5 transition-colors"
                     >
-                      <Calendar size={12} className="text-teal-500" />
-                      <span>{language === 'bn' ? 'বৈষ্ণব পঞ্জিকা' : 'Vaishnava Calendar'}</span>
+                      <Calendar size={12} />
+                      <span>{language === 'bn' ? 'পঞ্জিকা' : 'Calendar'}</span>
                     </Link>
                   </div>
 
@@ -587,105 +608,54 @@ export const Navbar: React.FC = () => {
             background: 'var(--advaita-nav-bg)',
             borderColor: 'var(--advaita-nav-border)'
           }}
-          className="lg:hidden px-4 pt-2 pb-4 space-y-2 backdrop-blur-2xl backdrop-saturate-150 border-b shadow-xl animate-fade-in"
+          className="lg:hidden px-3 pt-2.5 pb-3.5 space-y-2.5 backdrop-blur-2xl backdrop-saturate-150 border-b shadow-lg animate-fade-in"
         >
-          
-          {/* Mobile Profile Trigger Card */}
-          <button
-            onClick={() => {
-              setMobileMenuOpen(false);
-              setProfileModalOpen(true);
-            }}
-            className="w-full flex items-center justify-between p-2.5 rounded-2xl bg-amber-500/10 dark:bg-amber-500/15 border border-amber-500/30 text-left transition-all hover:bg-amber-500/20 cursor-pointer"
-          >
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-full overflow-hidden ring-2 ring-amber-500/50 shrink-0 bg-slate-100 dark:bg-slate-800">
-                <img src={userProfile.avatarUrl} alt={userProfile.displayName} className="w-full h-full object-cover" />
-              </div>
-              <div>
-                <div className="text-xs font-black text-slate-900 dark:text-white line-clamp-1">
-                  {userProfile.displayName}
-                </div>
-                <div className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
-                  {language === 'bn' ? 'ছবি ও নাম পরিবর্তন করুন' : 'Edit Photo & Name'}
-                </div>
-              </div>
-            </div>
-            <span className="text-[11px] text-amber-700 dark:text-amber-300 font-extrabold px-2.5 py-1 bg-white/80 dark:bg-slate-800 rounded-xl shadow-2xs">
-              {language === 'bn' ? 'প্রোফাইল' : 'Profile'}
-            </span>
-          </button>
+          <div className="grid grid-cols-2 gap-1.5">
+            {NAV_LINKS.map(link => {
+              const isActive = location.pathname === link.to;
+              return (
+                <Link
+                  key={link.to}
+                  to={link.to}
+                  onClick={() => setMobileMenuOpen(false)}
+                  style={
+                    isActive
+                      ? {
+                          color: 'var(--advaita-nav-active-text)',
+                          backgroundColor: 'var(--advaita-badge-bg)',
+                          borderColor: 'var(--advaita-nav-border)',
+                        }
+                      : undefined
+                  }
+                  className={`px-3 py-2 rounded-lg text-xs font-semibold text-center whitespace-nowrap transition-colors border ${
+                    isActive
+                      ? 'font-bold shadow-sm'
+                      : 'bg-white/70 dark:bg-slate-900/60 border-slate-200/80 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {language === 'bn' ? link.labelBn : link.labelEn}
+                </Link>
+              );
+            })}
+          </div>
 
-          {/* Mobile Theme Customizer Card */}
-          <button
-            onClick={() => {
-              setMobileMenuOpen(false);
-              setThemeModalOpen(true);
-            }}
-            className="w-full flex items-center justify-between p-2.5 rounded-2xl bg-indigo-500/10 dark:bg-indigo-500/15 border border-indigo-500/30 text-left transition-all hover:bg-indigo-500/20 cursor-pointer"
-          >
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
-                <Palette size={18} />
-              </div>
-              <div>
-                <div className="text-xs font-black text-slate-900 dark:text-white">
-                  {language === 'bn' ? 'থিম ও ভিজ্যুয়াল স্টাইল' : 'Theme & Visual Style'}
-                </div>
-                <div className="text-[10px] text-slate-500">
-                  {language === 'bn' ? '৬টি কালার থিম ও আলোকসজ্জা' : '6 Personal Color Themes & Effects'}
-                </div>
-              </div>
-            </div>
-            <span className="text-[10px] font-mono font-bold px-2.5 py-1 rounded-xl bg-white/80 dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 uppercase shadow-2xs">
-              {themeSettings.palette}
-            </span>
-          </button>
-
-          {/* Mobile Language Flip Card */}
-          <button
-            onClick={toggleLanguage}
-            className="w-full flex items-center justify-between p-2.5 rounded-2xl bg-rose-500/10 dark:bg-rose-500/15 border border-rose-500/30 text-left transition-all hover:bg-rose-500/20 cursor-pointer"
-          >
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-full bg-rose-500/15 text-rose-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                <Globe size={18} />
-              </div>
-              <div>
-                <div className="text-xs font-black text-slate-900 dark:text-white">
-                  {language === 'bn' ? 'ভাষা: বাংলা (BN)' : 'Language: English (EN)'}
-                </div>
-                <div className="text-[10px] text-slate-500">
-                  {language === 'bn' ? 'ইংরেজিতে পরিবর্তন করতে ট্যাপ করুন' : 'Tap to switch to Bengali'}
-                </div>
-              </div>
-            </div>
-            <span className="text-[10px] font-mono font-black px-2.5 py-1 rounded-xl bg-white/80 dark:bg-slate-800 text-rose-600 dark:text-amber-400 uppercase shadow-2xs">
-              {language === 'bn' ? 'BN ⇄ EN' : 'EN ⇄ BN'}
-            </span>
-          </button>
-
-          {NAV_LINKS.map(link => (
-            <NavLink key={link.to} {...link} />
-          ))}
-
-          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+          <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800/80 flex items-center justify-between">
             {user ? (
-              <div className="flex items-center justify-between w-full">
+              <div className="flex items-center justify-between w-full gap-2">
                 <Link 
                   to={role === 'ADMIN' || role === 'INTERNAL_MANAGER' ? '/manager' : '/service-cycle'} 
                   onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs font-bold text-emerald-700 dark:text-emerald-300"
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-xs font-semibold text-emerald-700 dark:text-emerald-300 truncate"
                 >
-                  <CheckCircle2 size={13} />
-                  <span>{user.email?.split('@')[0] || 'Devotee'} ({role})</span>
+                  <CheckCircle2 size={13} className="shrink-0" />
+                  <span className="truncate">{user.email?.split('@')[0] || 'Devotee'} ({role})</span>
                 </Link>
                 <button 
                   onClick={() => {
                     setMobileMenuOpen(false);
                     logout();
                   }}
-                  className="p-1.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 text-xs font-bold flex items-center gap-1"
+                  className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
                 >
                   <LogOut size={13} />
                   <span>{language === 'bn' ? 'লগআউট' : 'Logout'}</span>
@@ -695,7 +665,7 @@ export const Navbar: React.FC = () => {
               <Link 
                 to="/login"
                 onClick={() => setMobileMenuOpen(false)}
-                className="w-full py-2 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 text-white text-xs font-black text-center shadow-md block"
+                className="w-full py-2 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold text-center hover:opacity-90 transition-opacity block"
               >
                 {language === 'bn' ? 'লগইন করুন' : 'Login'}
               </Link>

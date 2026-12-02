@@ -2,15 +2,15 @@ import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { 
   getStoredNotices, deleteStoredNotice, clearAllStoredNotices,
+  NOTICES_STORAGE_KEY, NOTICES_UPDATED_EVENT,
   type ManagerAnnouncement 
 } from '../../utils/noticesStore';
 import { PostNoticeModal } from '../../components/announcements/PostNoticeModal';
 import { 
-  Bell, Clock, Share2, ArrowLeft, 
+  Clock, Share2, 
   AlertTriangle, UserCheck, Plus, Trash2,
   Search, ShieldAlert
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 
 export const AnnouncementsPage: React.FC = () => {
@@ -27,8 +27,15 @@ export const AnnouncementsPage: React.FC = () => {
 
   useEffect(() => {
     loadNotices();
-    window.addEventListener('advaita_notices_updated', loadNotices);
-    return () => window.removeEventListener('advaita_notices_updated', loadNotices);
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === NOTICES_STORAGE_KEY) loadNotices();
+    };
+    window.addEventListener(NOTICES_UPDATED_EVENT, loadNotices);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(NOTICES_UPDATED_EVENT, loadNotices);
+      window.removeEventListener('storage', handleStorage);
+    };
   }, []);
 
   const handleDelete = (id: string, title: string) => {
@@ -95,24 +102,32 @@ export const AnnouncementsPage: React.FC = () => {
     <div className="min-h-screen bg-slate-50/50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-8 px-4 sm:px-6 lg:px-8 font-sans transition-colors duration-300">
       <div className="max-w-5xl mx-auto space-y-6">
         
-        {/* Navigation Bar */}
-        <div className="flex items-center justify-between pb-1 flex-wrap gap-2">
-          <Link 
-            to="/" 
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-rose-600 dark:hover:text-rose-400 shadow-xs hover:shadow-md transition-all duration-200 group shrink-0"
-          >
-            <ArrowLeft size={15} className="group-hover:-translate-x-1 transition-transform text-rose-600 dark:text-rose-400" />
-            <span>{language === 'bn' ? 'হাব হোমে ফিরে যান' : 'Back to Hub Home'}</span>
-          </Link>
-          
-          <div className="flex items-center gap-2">
+        {/* Minimal Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/80 dark:border-slate-800">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                {language === 'bn' ? 'আশ্রম নোটিশ বোর্ড' : 'Notice Board'}
+              </h1>
+              <span className="px-2 py-0.5 rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[11px] font-semibold">
+                {notices.length}
+              </span>
+            </div>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              {language === 'bn'
+                ? 'সমন্বয়ক, ব্যবস্থাপক ও ইনচার্জদের জরুরি নির্দেশনা ও বিজ্ঞপ্তি'
+                : 'Official directives posted by coordinators & in-charges'}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
             {notices.length > 0 && (
               <button
                 onClick={handleClearAll}
-                className="px-3 py-1.5 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 transition-all flex items-center gap-1 cursor-pointer"
+                className="px-3 py-1.5 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 transition-colors flex items-center gap-1 cursor-pointer"
               >
                 <Trash2 size={13} />
-                <span>{language === 'bn' ? 'সব নোটিশ মুছুন' : 'Clear All'}</span>
+                <span>{language === 'bn' ? 'সব মুছুন' : 'Clear All'}</span>
               </button>
             )}
             <button
@@ -120,35 +135,11 @@ export const AnnouncementsPage: React.FC = () => {
                 setActivePostRole('COORDINATOR');
                 setIsPostModalOpen(true);
               }}
-              className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-700 hover:from-rose-500 hover:to-rose-600 text-white text-xs font-black shadow-md flex items-center gap-1.5 transition-all cursor-pointer"
+              className="px-3.5 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold flex items-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer"
             >
-              <Plus size={15} />
-              <span>{language === 'bn' ? '📢 নতুন নোটিশ পোস্ট করুন' : '📢 Post Notice'}</span>
+              <Plus size={14} />
+              <span>{language === 'bn' ? 'নতুন নোটিশ' : 'Post Notice'}</span>
             </button>
-          </div>
-        </div>
-
-        {/* Hero Header */}
-        <div className="relative overflow-hidden rounded-3xl p-6 sm:p-8 bg-gradient-to-r from-rose-900 via-slate-900 to-indigo-950 text-white shadow-xl">
-          <div className="relative z-10 space-y-3">
-            <div className="flex items-center gap-2 flex-wrap justify-between">
-              <span className="px-3 py-1 rounded-full bg-white/20 text-xs font-bold backdrop-blur-md inline-flex items-center gap-1.5">
-                <Bell size={13} />
-                <span>{language === 'bn' ? 'অফিসিয়াল ইনচার্জ ও ব্যবস্থাপনা নোটিশ' : 'Official Management Directives'}</span>
-              </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black uppercase tracking-wider">
-                {notices.length} {language === 'bn' ? 'টি সক্রিয় নোটিশ' : 'Live Notices'}
-              </span>
-            </div>
-
-            <h1 className="text-2xl sm:text-4xl font-black tracking-tight">
-              {language === 'bn' ? 'ব্যবস্থাপক ও ইনচার্জ নোটিশ বোর্ড' : 'Managers & Operational Incharge Notice Board'}
-            </h1>
-            <p className="text-xs sm:text-sm text-rose-100 max-w-2xl leading-relaxed">
-              {language === 'bn'
-                ? 'অভ্যন্তরীণ ব্যবস্থাপক, নিরাপত্তা, প্রধান সমন্বয়ক, মর্নিং প্রোগ্রাম, স্টাডি কেয়ার ও রান্নাঘরের প্রামাণিক নোটিশ ও নির্দেশনা পোস্ট ও পর্যবেক্ষণ প্ল্যাটফর্ম।'
-                : 'Directives and daily standard operating procedures posted in real-time by coordinators, managers, and in-charges.'}
-            </p>
           </div>
         </div>
 

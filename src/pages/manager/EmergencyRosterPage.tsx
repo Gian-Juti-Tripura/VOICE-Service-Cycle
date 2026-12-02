@@ -20,7 +20,6 @@ import {
   Copy, 
   Check, 
   Share2, 
-  Sparkles, 
   RefreshCw, 
   CheckCircle2, 
   UserCheck, 
@@ -286,40 +285,36 @@ export const EmergencyRosterPage: React.FC = () => {
       />
 
       {/* Emergency Context Banner */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-r from-amber-500/15 via-rose-500/10 to-primary-500/10 border border-amber-500/30 dark:border-amber-400/20 backdrop-blur-md shadow-xs">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/20 dark:bg-amber-400/20 flex items-center justify-center shrink-0 text-amber-600 dark:text-amber-400">
-              <ShieldAlert size={22} className="animate-pulse" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100">
-                  {isBn ? 'সুষম জরুরী সেবা রোস্টার মোড' : 'Balanced Emergency Seva Mode'}
-                </h2>
-                <span className="text-[10px] sm:text-xs font-black px-2 py-0.5 rounded-full bg-amber-500 text-white uppercase tracking-wider">
-                  {presentMembers.length <= 6 ? (isBn ? 'জরুরী মোড সক্রিয়' : 'Active ≤6') : (isBn ? 'সাধারণ মোড' : 'Normal')}
-                </span>
-              </div>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-0.5">
-                {isBn 
-                  ? 'উপস্থিত ভক্তদের মাঝে সেবাগুলি সম্পূর্ণ সমানভাবে বণ্টন করা হয়েছে। প্রতিদিন তারিখ অনুযায়ী সেবা স্বয়ংক্রিয়ভাবে পরিবর্তিত হয়।' 
-                  : 'Services are distributed completely equally across present devotees. Duties rotate smoothly daily based on date offset.'}
-              </p>
-            </div>
+      <div className="p-4 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-300/70 dark:border-amber-500/30 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-lg bg-amber-500/15 flex items-center justify-center shrink-0 text-amber-700 dark:text-amber-400">
+            <ShieldAlert size={18} />
           </div>
-
-          <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-            <button
-              onClick={() => setShowConfigPanel(!showConfigPanel)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl bg-white/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors shadow-2xs"
-            >
-              <SlidersHorizontal size={14} className="text-amber-600 dark:text-amber-400" />
-              <span>{isBn ? 'উপস্থিতি ও সেবা নিয়ন্ত্রণ' : 'Presence & Services'}</span>
-              {showConfigPanel ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            </button>
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
+                {isBn ? 'সুষম জরুরী সেবা রোস্টার মোড' : 'Balanced Emergency Seva Mode'}
+              </h2>
+              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-amber-500 text-slate-950">
+                {presentMembers.length <= 6 ? (isBn ? 'সক্রিয় ≤৬' : 'Active ≤6') : (isBn ? 'সাধারণ' : 'Normal')}
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+              {isBn 
+                ? 'উপস্থিত ভক্তদের মাঝে সেবা সমানভাবে বণ্টন করা হয়েছে।' 
+                : 'Services are balanced daily across present devotees.'}
+            </p>
           </div>
         </div>
+
+        <button
+          onClick={() => setShowConfigPanel(!showConfigPanel)}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shrink-0 self-end sm:self-auto cursor-pointer"
+        >
+          <SlidersHorizontal size={14} className="text-amber-600 dark:text-amber-400" />
+          <span>{isBn ? 'উপস্থিতি ও সেবা নিয়ন্ত্রণ' : 'Presence & Services'}</span>
+          {showConfigPanel ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        </button>
       </div>
 
       {/* Date Navigation & Controls */}
@@ -721,9 +716,8 @@ export const EmergencyRosterPage: React.FC = () => {
                 </div>
 
                 <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400">
-                  <span className="flex items-center gap-1 font-medium">
-                    <Sparkles size={12} className="text-amber-500" />
-                    <span>{isBn ? 'নিয়মিত সেবক' : 'Active Devotee'}</span>
+                  <span className="font-medium">
+                    {isBn ? 'নিয়মিত সেবক' : 'Active Devotee'}
                   </span>
                   <span>{member.phone || ''}</span>
                 </div>

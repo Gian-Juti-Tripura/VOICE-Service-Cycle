@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { DETAILED_COURSES_DATA, type CourseDetailItem } from '../../data/campsData';
 import { useLanguage } from '../../context/LanguageContext';
 import { 
-  GraduationCap, Clock, ArrowLeft, CheckCircle2, 
+  GraduationCap, Clock, CheckCircle2, 
   BookOpen, Award, FileText,
   Search, Layers, UserCheck
 } from 'lucide-react';
@@ -35,44 +35,27 @@ export const CoursesPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-8 px-4 sm:px-6 lg:px-8 font-sans transition-colors duration-300">
-      <div className="max-w-6xl mx-auto space-y-6">
-        
-        {/* Top Navigation */}
-        <div className="flex items-center justify-between pb-1">
-          <Link 
-            to="/" 
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 shadow-xs hover:shadow-md transition-all duration-200 group shrink-0"
-          >
-            <ArrowLeft size={15} className="group-hover:-translate-x-1 transition-transform text-indigo-600 dark:text-indigo-400" />
-            <span>{language === 'bn' ? 'হাব হোমে ফিরে যান' : 'Back to Hub Home'}</span>
-          </Link>
-          <div className="flex items-center gap-2">
-            <Link
-              to="/camps"
-              className="text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline inline-flex items-center gap-1"
-            >
-              <span>{language === 'bn' ? '⛺ যুব শিবির ও ক্যাম্প দেখুন' : '⛺ View Youth Camps & Retreats →'}</span>
-            </Link>
-          </div>
-        </div>
+    <div className="min-h-screen bg-transparent text-slate-900 dark:text-slate-100 py-5 sm:py-6 px-4 sm:px-6 lg:px-8 font-sans transition-colors duration-300">
+      <div className="max-w-6xl mx-auto space-y-5">
 
-        {/* Hero Header */}
-        <div className="relative overflow-hidden rounded-3xl p-6 sm:p-8 bg-gradient-to-r from-indigo-700 via-purple-700 to-indigo-900 text-white shadow-xl">
-          <div className="relative z-10 space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-xs font-bold backdrop-blur-md">
-              <GraduationCap size={14} />
-              <span>Advaita VOICE • Academic Curriculum &amp; Diplomas</span>
-            </div>
-            <h1 className="text-2xl sm:text-4xl font-black tracking-tight">
-              {language === 'bn' ? 'সকল বৈদিক কোর্স ও ডিপ্লোমা পাঠ্যক্রম' : 'All VOICE Vedic Courses & Certifications'}
+        {/* Clean Minimal Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-200/80 dark:border-slate-800">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {language === 'bn' ? 'বৈদিক কোর্স ও ডিপ্লোমা' : 'VOICE Courses'}
             </h1>
-            <p className="text-xs sm:text-sm text-indigo-100 max-w-2xl leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
               {language === 'bn'
-                ? 'ডিসকভার ইয়োর সেলফ (DYS) থেকে শুরু করে ভক্তি শাস্ত্রী ডিপ্লোমা ও প্রচারক প্রশিক্ষণ—সকল কোর্সের বিস্তারিত সেশন, কারিকুলাম ও মূল্যায়ন নির্দেশিকা।'
-                : 'Systematic study from foundational Discover Your Self (DYS) to authoritative Bhakti Shastri diplomas and Youth Leadership certificates.'}
+                ? 'DYS থেকে ভক্তি শাস্ত্রী—সকল পাঠ্যক্রমের সেশন ও নির্দেশিকা'
+                : 'Academic curriculum from Foundation (DYS) to Bhakti Shastri'}
             </p>
           </div>
+          <Link
+            to="/camps"
+            className="text-xs font-semibold text-indigo-700 dark:text-indigo-400 hover:underline w-fit"
+          >
+            {language === 'bn' ? 'ক্যাম্প ও রিট্রিট →' : 'View Youth Camps →'}
+          </Link>
         </div>
 
         {/* Filter Pills */}

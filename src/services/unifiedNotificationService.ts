@@ -1,48 +1,93 @@
-import { supabase } from '../supabase/supabaseClient';
-import { LocalNotifications } from '@capacitor/local-notifications';
 import { Capacitor } from '@capacitor/core';
-import { localDb } from '../utils/localDb';
+import { LocalNotifications } from '@capacitor/local-notifications';
+import { CALENDAR_2026_DATA, type VaishnavaEvent } from '../data/calendar2026Data';
+import { supabase } from '../supabase/supabaseClient';
 import { calculateDailyAssignments } from '../utils/cycleEngine';
-import { CALENDAR_2026_DATA } from '../data/calendar2026Data';
-import { addStoredNotice, type ManagerAnnouncement } from '../utils/noticesStore';
+import { localDb } from '../utils/localDb';
+import {
+  addStoredNotice,
+  getStoredNotices,
+  upsertExternalNotice,
+  type ManagerAnnouncement,
+} from '../utils/noticesStore';
+import {
+  diffDaysLocal,
+  formatLocalYMD,
+  getNotificationSettings,
+} from '../utils/notificationPrefs';
+import { getUserProfile } from '../utils/userProfile';
+
+export type NotificationCategory =
+  | 'ANNOUNCEMENT'
+  | 'FESTIVAL'
+  | 'EKADASHI'
+  | 'SEVA'
+  | 'TOMORROW_SEVA'
+  | 'SADHANA';
+
+export interface LiveNotificationDetail {
+  title: string;
+  body: string;
+  url: string;
+  tag: string;
+  category?: NotificationCategory;
+}
+
+export const LIVE_NOTIFICATION_EVENT = 'advaita_live_notification';
+
+const getAppLanguage = (): 'bn' | 'en' => {
+  try {
+    return localStorage.getItem('voice_lang') === 'bn' ? 'bn' : 'en';
+  } catch {
+    return 'en';
+  }
+};
 
 /**
- * Synthesize a clean, pleasant sacred chime using Web Audio API (Zero external MP3 dependencies)
+ * Synthesize a clean, pleasant sacred chime using Web Audio API (Zero external MP3 dependencies).
  */
-export const playDevotionalChime = () => {
+export const playDevotionalChime = (): void => {
   if (typeof window === 'undefined') return;
+  const settings = getNotificationSettings();
+  if (!settings.sound) return;
+
   try {
-    const AudioContext = window.AudioContext || (window as any).webkitAudioContext;
-    if (!AudioContext) return;
-    const ctx = new AudioContext();
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
 
     const now = ctx.currentTime;
-    
-    // First bell tone (880 Hz - A5)
+
     const osc1 = ctx.createOscillator();
     const gain1 = ctx.createGain();
     osc1.type = 'sine';
     osc1.frequency.setValueAtTime(880, now);
-    gain1.gain.setValueAtTime(0.2, now);
-    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+    gain1.gain.setValueAtTime(0.16, now);
+    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.75);
     osc1.connect(gain1);
     gain1.connect(ctx.destination);
     osc1.start(now);
-    osc1.stop(now + 0.8);
+    osc1.stop(now + 0.75);
 
-    // Second harmonic bell tone (1320 Hz - E6)
     const osc2 = ctx.createOscillator();
     const gain2 = ctx.createGain();
     osc2.type = 'sine';
-    osc2.frequency.setValueAtTime(1320, now + 0.15);
-    gain2.gain.setValueAtTime(0.25, now + 0.15);
-    gain2.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+    osc2.frequency.setValueAtTime(1320, now + 0.14);
+    gain2.gain.setValueAtTime(0.2, now + 0.14);
+    gain2.gain.exponentialRampToValueAtTime(0.001, now + 1.1);
     osc2.connect(gain2);
     gain2.connect(ctx.destination);
-    osc2.start(now + 0.15);
-    osc2.stop(now + 1.2);
-  } catch (e) {
-    // AudioContext autoplay restrictions handled silently
+    osc2.start(now + 0.14);
+    osc2.stop(now + 1.1);
+
+    setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 1500);
+  } catch {
+    // Autoplay policies before first user gesture are handled silently
   }
 };
 
@@ -50,37 +95,102 @@ export interface PushNotificationPayload {
   title: string;
   body: string;
   icon?: string;
-  badge?: string;
   url?: string;
   tag?: string;
+  category?: NotificationCategory;
+  interactivePermission?: boolean;
+  bypassCategoryCheck?: boolean;
+  showInAppBanner?: boolean;
 }
 
-/**
- * Dispatch Lock-Screen / System Push Notification (PWA Web + Native Capacitor)
- */
-export const dispatchSystemPushNotification = async (payload: PushNotificationPayload) => {
-  const { title, body, icon = '/logo.png', url = '/#/', tag = 'voice-hub-notif' } = payload;
+const isCategoryEnabled = (category?: NotificationCategory): boolean => {
+  if (!category) return true;
+  const settings = getNotificationSettings();
+  switch (category) {
+    case 'ANNOUNCEMENT':
+      return settings.announcements;
+    case 'FESTIVAL':
+    case 'EKADASHI':
+      return settings.ekadashi;
+    case 'SEVA':
+      return settings.dailySeva;
+    case 'TOMORROW_SEVA':
+      return settings.tomorrowSeva;
+    case 'SADHANA':
+      return settings.sadhanaAudit;
+    default:
+      return true;
+  }
+};
 
-  // 1. Play auditory chime
+/**
+ * Normalize HashRouter URL for both in-app navigation and OS service worker click handling.
+ */
+const normalizeRoute = (url = '/'): string => {
+  if (!url) return '/';
+  const cleaned = url.replace(/^\/#/, '');
+  return cleaned.startsWith('/') ? cleaned : `/${cleaned}`;
+};
+
+/**
+ * Dispatch real app notifications:
+ * 1) In-app interactive alert banner (always visible while app is open)
+ * 2) Native Capacitor local notification (Android / iOS APK)
+ * 3) Web / PWA OS system notification (ServiceWorkerRegistration.showNotification or Notification API)
+ */
+export const dispatchSystemPushNotification = async (payload: PushNotificationPayload): Promise<void> => {
+  const {
+    title,
+    body,
+    icon = '/logo.png',
+    url = '/',
+    tag = 'voice-hub-notif',
+    category,
+    interactivePermission = false,
+    bypassCategoryCheck = false,
+    showInAppBanner = true,
+  } = payload;
+
+  if (!bypassCategoryCheck && !isCategoryEnabled(category)) {
+    return;
+  }
+
+  const route = normalizeRoute(url);
+  const hashUrl = `/#${route}`;
+  const settings = getNotificationSettings();
+
+  // 1. Auditory chime (respecting settings.sound)
   playDevotionalChime();
 
-  // 2. Native Capacitor Android/iOS background push
+  // 2. Live in-app clickable banner toast while app is open
+  if (showInAppBanner && typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent<LiveNotificationDetail>(LIVE_NOTIFICATION_EVENT, {
+        detail: { title, body, url: route, tag, category },
+      }),
+    );
+  }
+
+  // 3. Native Capacitor Android/iOS push
   if (Capacitor.isNativePlatform()) {
     try {
       let perm = await LocalNotifications.checkPermissions();
-      if (perm.display !== 'granted') {
+      if (perm.display !== 'granted' && interactivePermission) {
         perm = await LocalNotifications.requestPermissions();
       }
       if (perm.display === 'granted') {
         await LocalNotifications.schedule({
-          notifications: [{
-            id: Math.floor(Date.now() / 1000) % 1000000,
-            title,
-            body,
-            schedule: { at: new Date(Date.now() + 200) },
-            smallIcon: "ic_stat_onesignal_default",
-            sound: "default"
-          }]
+          notifications: [
+            {
+              id: Math.floor(Date.now() / 1000) % 1_000_000,
+              title,
+              body,
+              schedule: { at: new Date(Date.now() + 200) },
+              smallIcon: 'ic_stat_onesignal_default',
+              sound: settings.sound ? 'default' : undefined,
+              extra: { url: route },
+            },
+          ],
         });
         return;
       }
@@ -89,73 +199,186 @@ export const dispatchSystemPushNotification = async (payload: PushNotificationPa
     }
   }
 
-  // 3. Web PWA Service Worker Push (Shows system banner like WhatsApp/Telegram)
+  // 4. Web / PWA System Notification (Desktop & Mobile Browser lock-screen / tray banner)
   if (typeof window !== 'undefined' && 'Notification' in window) {
     try {
       let perm = Notification.permission;
-      if (perm !== 'granted') {
+      // Only prompt browser permission dialog during explicit user actions (e.g. "Enable" / "Send test alert")
+      if (perm === 'default' && interactivePermission) {
         perm = await Notification.requestPermission();
       }
 
-      if (perm === 'granted') {
-        let reg: ServiceWorkerRegistration | null | undefined = null;
+      if (perm !== 'granted') return;
 
-        if ('serviceWorker' in navigator) {
-          try {
-            reg = await navigator.serviceWorker.getRegistration();
-            if (!reg) {
-              reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-            }
-          } catch (swErr) {
-            console.warn('ServiceWorker get/register error:', swErr);
+      let reg: ServiceWorkerRegistration | undefined;
+      if ('serviceWorker' in navigator) {
+        try {
+          reg = await navigator.serviceWorker.getRegistration();
+          if (!reg) {
+            reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
           }
+          if (reg && !reg.active) {
+            await navigator.serviceWorker.ready;
+          }
+        } catch {
+          // Fall back to direct Notification constructor below
         }
+      }
 
-        // On Android Chrome, showNotification via ServiceWorker is strictly required
-        if (reg && 'showNotification' in reg) {
+      if (reg && 'showNotification' in reg) {
+        try {
           await reg.showNotification(title, {
             body,
             icon,
             badge: '/logo.png',
             tag,
             renotify: true,
-            vibrate: [200, 100, 200, 100, 200],
-            data: { url }
-          } as any);
+            vibrate: settings.vibrate ? [180, 90, 180] : undefined,
+            data: { url: hashUrl },
+          } as NotificationOptions);
           return;
+        } catch {
+          // Fallback to window.Notification if SW showNotification isn't ready in dev mode
         }
-
-        // Fallback for desktop browsers
-        try {
-          new Notification(title, {
-            body,
-            icon,
-            tag
-          });
-        } catch (notifErr) {
-          console.warn('Standard Notification constructor fallback failed:', notifErr);
-        }
-      } else {
-        console.warn('Notification permission is not granted:', perm);
       }
+
+      const notif = new Notification(title, {
+        body,
+        icon,
+        tag,
+      });
+      notif.onclick = () => {
+        window.focus();
+        window.location.hash = `#${route}`;
+        notif.close();
+      };
     } catch (e) {
-      console.error('Web notification dispatch error:', e);
+      console.warn('Web notification dispatch skipped:', e);
     }
   }
 };
 
-/**
- * Cache for self-published announcements to avoid echoing back
- */
-let lastSelfPublishedId = '';
+// Track recent self-published notices by both ID and content fingerprint to avoid realtime self-echo
+const recentSelfIds = new Set<string>();
+const recentSelfSignatures = new Set<string>();
+const makeSignature = (titleEn?: string, titleBn?: string) =>
+  `${(titleEn || '').trim().toLowerCase()}|${(titleBn || '').trim().toLowerCase()}`;
+
+const SEEN_REMOTE_KEY = 'advaita_seen_remote_notices_v1';
+
+const getSeenRemoteIds = (): Set<string> => {
+  try {
+    const raw = localStorage.getItem(SEEN_REMOTE_KEY);
+    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+};
+
+const saveSeenRemoteIds = (ids: Set<string>): void => {
+  try {
+    localStorage.setItem(SEEN_REMOTE_KEY, JSON.stringify(Array.from(ids).slice(-200)));
+  } catch {
+    // Ignore storage quota errors
+  }
+};
+
+const mapSupabaseAnnouncement = (row: {
+  id: string;
+  title_en: string;
+  title_bn: string;
+  desc_en: string;
+  desc_bn: string;
+  type?: string;
+  is_pinned?: boolean;
+  created_at?: string;
+}): ManagerAnnouncement => {
+  const dateObj = row.created_at ? new Date(row.created_at) : new Date();
+  return {
+    id: String(row.id),
+    roleKey: 'COORDINATOR',
+    roleTitleEn: row.type === 'STUDY' ? 'Study Care' : row.type === 'SEVA' ? 'Seva Desk' : 'Ashram Notice',
+    roleTitleBn: row.type === 'STUDY' ? 'স্টাডি কেয়ার' : row.type === 'SEVA' ? 'সেবা ডেস্ক' : 'আশ্রম নোটিশ',
+    inchargeNameEn: 'VOICE Administration',
+    inchargeNameBn: 'ভয়েস প্রশাসন',
+    priority: row.is_pinned ? 'HIGH' : 'NORMAL',
+    titleEn: row.title_en,
+    titleBn: row.title_bn || row.title_en,
+    descEn: row.desc_en,
+    descBn: row.desc_bn || row.desc_en,
+    date: dateObj.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+  };
+};
 
 /**
- * Listen to Supabase Realtime for instant announcement broadcasts from any manager/admin
+ * Hydrate missed announcements from Supabase and alert on newly published remote notices.
  */
+export const syncAnnouncementsFromSupabase = async (): Promise<void> => {
+  if (typeof window === 'undefined') return;
+
+  try {
+    const { data, error } = await supabase
+      .from('announcements')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(20);
+
+    if (error || !data || data.length === 0) return;
+
+    const isFirstBootstrap = !localStorage.getItem(SEEN_REMOTE_KEY);
+    const seenIds = getSeenRemoteIds();
+    const isBn = getAppLanguage() === 'bn';
+    const existingLocalIds = new Set(getStoredNotices().map(n => n.id));
+    const cutoffMs = Date.now() - 72 * 3600 * 1000;
+
+    let newestUnseen: ManagerAnnouncement | null = null;
+
+    for (const row of data) {
+      const id = String(row.id);
+      const mapped = mapSupabaseAnnouncement(row);
+      const sig = makeSignature(row.title_en, row.title_bn);
+      const isFresh = row.created_at ? new Date(row.created_at).getTime() >= cutoffMs : false;
+
+      if (recentSelfIds.has(id) || recentSelfSignatures.has(sig)) {
+        seenIds.add(id);
+        continue;
+      }
+
+      if (!existingLocalIds.has(id)) {
+        upsertExternalNotice(mapped);
+      }
+
+      if (!seenIds.has(id)) {
+        seenIds.add(id);
+        if (!isFirstBootstrap && isFresh && !newestUnseen) {
+          newestUnseen = mapped;
+        }
+      }
+    }
+
+    saveSeenRemoteIds(seenIds);
+
+    if (newestUnseen) {
+      await dispatchSystemPushNotification({
+        title: isBn ? newestUnseen.titleBn : newestUnseen.titleEn,
+        body: isBn ? newestUnseen.descBn : newestUnseen.descEn,
+        url: '/announcements',
+        tag: `voice-announcement-${newestUnseen.id}`,
+        category: 'ANNOUNCEMENT',
+      });
+    }
+  } catch {
+    // Offline fallback retained cleanly
+  }
+};
+
 let realtimeChannelSubscribed = false;
 
-export const initRealtimeAnnouncementListener = () => {
-  if (realtimeChannelSubscribed || typeof window === 'undefined') return;
+/**
+ * Subscribe to Supabase Realtime INSERTs on `announcements` and persist + notify immediately.
+ */
+export const initRealtimeAnnouncementListener = (): (() => void) | undefined => {
+  if (realtimeChannelSubscribed || typeof window === 'undefined') return undefined;
   realtimeChannelSubscribed = true;
 
   try {
@@ -164,27 +387,55 @@ export const initRealtimeAnnouncementListener = () => {
       .on(
         'postgres_changes',
         { event: 'INSERT', schema: 'public', table: 'announcements' },
-        async (payload) => {
-          const row = payload.new as any;
-          if (!row) return;
+        async payload => {
+          const row = payload.new as {
+            id?: string;
+            title_en?: string;
+            title_bn?: string;
+            desc_en?: string;
+            desc_bn?: string;
+            type?: string;
+            is_pinned?: boolean;
+            created_at?: string;
+          } | null;
+          if (!row?.id || !row.title_en) return;
 
-          // Skip if self published in the last 3 seconds
-          if (row.id === lastSelfPublishedId) return;
+          const rowId = String(row.id);
+          const sig = makeSignature(row.title_en, row.title_bn);
+          if (recentSelfIds.has(rowId) || recentSelfSignatures.has(sig)) {
+            const seenIds = getSeenRemoteIds();
+            seenIds.add(rowId);
+            saveSeenRemoteIds(seenIds);
+            return;
+          }
 
-          const title = row.title_bn || row.title_en || '📢 নতুন আশ্রম নোটিশ';
-          const body = row.desc_bn || row.desc_en || 'বিস্তারিত দেখতে ট্যাপ করুন।';
-
-          // Fire system push banner & audio
-          await dispatchSystemPushNotification({
-            title: `📢 ${title}`,
-            body,
-            url: '/#/announcements',
-            tag: 'voice-announcement-' + row.id
+          const mapped = mapSupabaseAnnouncement({
+            id: rowId,
+            title_en: row.title_en,
+            title_bn: row.title_bn || row.title_en,
+            desc_en: row.desc_en || '',
+            desc_bn: row.desc_bn || row.desc_en || '',
+            type: row.type,
+            is_pinned: row.is_pinned,
+            created_at: row.created_at,
           });
 
-          // Sync local notices store and update navbar badge
-          window.dispatchEvent(new Event('advaita_notices_updated'));
-        }
+          const inserted = upsertExternalNotice(mapped);
+          const seenIds = getSeenRemoteIds();
+          seenIds.add(rowId);
+          saveSeenRemoteIds(seenIds);
+
+          if (!inserted) return;
+
+          const isBn = getAppLanguage() === 'bn';
+          await dispatchSystemPushNotification({
+            title: isBn ? mapped.titleBn : mapped.titleEn,
+            body: isBn ? mapped.descBn : mapped.descEn,
+            url: '/announcements',
+            tag: `voice-announcement-${rowId}`,
+            category: 'ANNOUNCEMENT',
+          });
+        },
       )
       .subscribe();
 
@@ -194,127 +445,319 @@ export const initRealtimeAnnouncementListener = () => {
     };
   } catch (e) {
     console.warn('Realtime announcement listener setup error:', e);
+    realtimeChannelSubscribed = false;
+    return undefined;
   }
 };
 
 /**
- * Publish an announcement to both local state and Supabase Realtime for instant broadcast to all devotees
+ * Publish an announcement locally + broadcast to Supabase Realtime so all devotees receive a real notification.
  */
 export const broadcastAnnouncement = async (
-  noticeData: Omit<ManagerAnnouncement, 'id' | 'date'>
+  noticeData: Omit<ManagerAnnouncement, 'id' | 'date'>,
 ): Promise<ManagerAnnouncement> => {
-  // 1. Store in local state
-  const stored = addStoredNotice(noticeData);
-  lastSelfPublishedId = stored.id;
+  const sig = makeSignature(noticeData.titleEn, noticeData.titleBn);
+  recentSelfSignatures.add(sig);
 
-  // 2. Dispatch local notification confirmation
-  dispatchSystemPushNotification({
-    title: `📢 ${noticeData.titleBn || noticeData.titleEn}`,
-    body: noticeData.descBn || noticeData.descEn,
-    url: '/#/announcements',
-    tag: 'voice-announcement-self'
+  const stored = addStoredNotice(noticeData);
+  recentSelfIds.add(stored.id);
+
+  const isBn = getAppLanguage() === 'bn';
+  await dispatchSystemPushNotification({
+    title: isBn ? noticeData.titleBn || noticeData.titleEn : noticeData.titleEn || noticeData.titleBn,
+    body: isBn ? noticeData.descBn || noticeData.descEn : noticeData.descEn || noticeData.descBn,
+    url: '/announcements',
+    tag: `voice-announcement-${stored.id}`,
+    category: 'ANNOUNCEMENT',
   });
 
-  // 3. Publish to Supabase Realtime table (broadcasts to all other phones & computers)
   try {
-    const { data } = await supabase
+    const descEnFull =
+      noticeData.descEn + (noticeData.actionRequiredEn ? ` • Action: ${noticeData.actionRequiredEn}` : '');
+    const descBnFull =
+      noticeData.descBn + (noticeData.actionRequiredBn ? ` • নির্দেশ: ${noticeData.actionRequiredBn}` : '');
+
+    const { data, error } = await supabase
       .from('announcements')
       .insert({
         title_en: noticeData.titleEn,
         title_bn: noticeData.titleBn,
-        desc_en: noticeData.descEn + (noticeData.actionRequiredEn ? ` • Action: ${noticeData.actionRequiredEn}` : ''),
-        desc_bn: noticeData.descBn + (noticeData.actionRequiredBn ? ` • নির্দেশ: ${noticeData.actionRequiredBn}` : ''),
+        desc_en: descEnFull,
+        desc_bn: descBnFull,
         type: 'ANNOUNCEMENT',
-        is_pinned: noticeData.priority === 'HIGH'
+        is_pinned: noticeData.priority === 'HIGH',
       })
       .select()
       .single();
 
-    if (data?.id) {
-      lastSelfPublishedId = data.id;
+    if (!error && data?.id) {
+      const remoteId = String(data.id);
+      recentSelfIds.add(remoteId);
+      const seenIds = getSeenRemoteIds();
+      seenIds.add(remoteId);
+      saveSeenRemoteIds(seenIds);
     }
   } catch (e) {
-    console.warn('Failed to publish announcement to Supabase (offline fallback retained):', e);
+    console.warn('Failed to publish announcement to Supabase (local stored):', e);
   }
 
   return stored;
 };
 
+const ALERTED_FESTIVALS_KEY = 'advaita_alerted_festivals_v2';
+
+const getAlertedFestivalKeys = (): Set<string> => {
+  try {
+    const raw = localStorage.getItem(ALERTED_FESTIVALS_KEY);
+    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+};
+
+const markFestivalAlerted = (key: string): void => {
+  try {
+    const set = getAlertedFestivalKeys();
+    set.add(key);
+    localStorage.setItem(ALERTED_FESTIVALS_KEY, JSON.stringify(Array.from(set).slice(-120)));
+  } catch {
+    // Ignore storage quota errors
+  }
+};
+
+const formatFestivalNotification = (event: VaishnavaEvent, daysUntil: number, isBn: boolean) => {
+  const isEkadashi = event.type === 'EKADASHI';
+  let prefixEn = 'Approaching';
+  let prefixBn = 'আসন্ন';
+
+  if (daysUntil === 0) {
+    prefixEn = isEkadashi ? 'Today Ekadashi' : 'Today Festival';
+    prefixBn = isEkadashi ? 'আজ শুভ একাদশী' : 'আজ মহোৎসব';
+  } else if (daysUntil === 1) {
+    prefixEn = isEkadashi ? 'Tomorrow Ekadashi' : 'Tomorrow Festival';
+    prefixBn = isEkadashi ? 'আগামীকাল একাদশী' : 'আগামীকাল মহোৎসব';
+  } else {
+    prefixEn = `In ${daysUntil} days`;
+    prefixBn = `${daysUntil} দিন পর`;
+  }
+
+  const title = isBn ? `${prefixBn}: ${event.nameBn}` : `${prefixEn}: ${event.nameEn}`;
+  const paranaLine = isBn
+    ? event.paranaBn
+      ? ` • পারণ: ${event.paranaBn}`
+      : ''
+    : event.paranaEn
+      ? ` • Parana: ${event.paranaEn}`
+      : '';
+  const body = (isBn ? event.fastingBn : event.fastingEn) + paranaLine;
+
+  return { title, body };
+};
+
 /**
- * Check and alert daily Seva Duty for logged-in devotee
+ * Automatically check approaching festivals & Ekadashi (Today, Tomorrow, and within 3 days).
  */
-export const checkAndAlertDailySeva = async (userId: string) => {
-  if (!userId) return;
+export const checkAndAlertNextDayFestivals = async (): Promise<void> => {
+  if (!getNotificationSettings().ekadashi) return;
 
-  const today = new Date();
-  const todayStr = today.toISOString().split('T')[0];
-  const lastAlertedDate = localStorage.getItem('advaita_last_seva_duty_alert_date');
+  const now = new Date();
+  const isBn = getAppLanguage() === 'bn';
+  const alertedKeys = getAlertedFestivalKeys();
 
-  // Only alert once per day
-  if (lastAlertedDate === todayStr) return;
+  const approaching = CALENDAR_2026_DATA.map(ev => ({
+    event: ev,
+    daysUntil: diffDaysLocal(ev.date, now),
+  }))
+    .filter(item => item.daysUntil >= 0 && item.daysUntil <= 3)
+    .sort((a, b) => a.daysUntil - b.daysUntil);
+
+  for (const { event, daysUntil } of approaching) {
+    const phase = daysUntil === 0 ? 'd0' : daysUntil === 1 ? 'd1' : 'd3';
+    const key = `${event.id}_${phase}`;
+    if (alertedKeys.has(key)) continue;
+
+    const { title, body } = formatFestivalNotification(event, daysUntil, isBn);
+    await dispatchSystemPushNotification({
+      title,
+      body,
+      url: '/calendar',
+      tag: `voice-festival-${event.id}-${phase}`,
+      category: event.type === 'EKADASHI' ? 'EKADASHI' : 'FESTIVAL',
+    });
+
+    markFestivalAlerted(key);
+    // Notify the nearest urgent festival first per check pass so user isn't bombarded all at once
+    break;
+  }
+};
+
+const SEVA_TODAY_KEY = 'advaita_last_seva_duty_alert_date';
+const SEVA_TOMORROW_KEY = 'advaita_last_tomorrow_seva_alert_date';
+const SADHANA_FRIDAY_KEY = 'advaita_last_sadhana_audit_alert_date';
+
+/**
+ * Resolve devotee member record cleanly from auth user ID or local profile name.
+ */
+const resolveActiveMember = async (userId?: string, profileName?: string) => {
+  const allMembers = await localDb.getMembers();
+  if (userId) {
+    const byId = allMembers.find(m => m.userId === userId || m.id === userId);
+    if (byId) return { allMembers, myMember: byId };
+  }
+
+  const candidateName = (profileName || getUserProfile('').displayName || '').trim().toLowerCase();
+  if (candidateName) {
+    const byName = allMembers.find(m => m.fullName.trim().toLowerCase() === candidateName);
+    if (byName) return { allMembers, myMember: byName };
+  }
+
+  return { allMembers, myMember: undefined };
+};
+
+/**
+ * Check & alert Daily Seva Duty (morning+), Tomorrow's Seva Preview (7 PM+), and Friday Sadhana Audit (7 PM+).
+ */
+export const checkAndAlertDailySeva = async (userId?: string, profileName?: string): Promise<void> => {
+  const settings = getNotificationSettings();
+  const isBn = getAppLanguage() === 'bn';
+  const now = new Date();
+  const todayStr = formatLocalYMD(now);
+  const hour = now.getHours();
 
   try {
-    const allMembers = await localDb.getMembers();
-    const myMember = allMembers.find(m => m.userId === userId || m.id === userId);
-    if (!myMember) return;
-
+    const { allMembers, myMember } = await resolveActiveMember(userId, profileName);
     const allServices = await localDb.getServices();
-    const overrides = await localDb.getOverridesByDateRange([todayStr]);
-    const dayOverrides = overrides.filter(o => o.dateStr === todayStr || o.dateStr === 'CONTINUOUS');
 
-    const assignments = calculateDailyAssignments(today, allMembers, allServices, dayOverrides);
-    const myAssignment = assignments.find(a => a.member.id === myMember.id);
+    // 1. Today's Seva Duty alert (fires once per local day)
+    if (settings.dailySeva && localStorage.getItem(SEVA_TODAY_KEY) !== todayStr && myMember) {
+      const overrides = await localDb.getOverridesByDateRange([todayStr]);
+      const dayOverrides = overrides.filter(o => o.dateStr === todayStr || o.dateStr === 'CONTINUOUS');
+      const assignments = calculateDailyAssignments(now, allMembers, allServices, dayOverrides);
+      const myAssignments = assignments.filter(a => a.member.id === myMember.id && !a.isAbsent);
 
-    if (myAssignment) {
-      const serviceNameBn = myAssignment.service.nameBn;
-      const serviceNameEn = myAssignment.service.nameEn;
-      const timing = myAssignment.service.timing || 'সারাদিন';
+      if (myAssignments.length > 0) {
+        const names = myAssignments
+          .map(a => {
+            const base = isBn ? a.service.nameBn : a.service.nameEn;
+            return a.isReplacementFor
+              ? `${base} (${isBn ? 'বিকল্প:' : 'For'} ${a.isReplacementFor.fullName})`
+              : base;
+          })
+          .join(', ');
+        const timing = myAssignments[0]?.service.timing || (isBn ? 'নির্ধারিত সময়' : 'Scheduled hours');
 
+        await dispatchSystemPushNotification({
+          title: isBn ? `আজকের সেবা • ${myMember.fullName}` : `Today's Seva • ${myMember.fullName}`,
+          body: isBn ? `${names} (${timing})` : `${names} (${timing})`,
+          url: '/service-cycle',
+          tag: `voice-seva-today-${todayStr}`,
+          category: 'SEVA',
+        });
+
+        localStorage.setItem(SEVA_TODAY_KEY, todayStr);
+      }
+    }
+
+    // 2. Tomorrow's Seva Advance Preview (fires from 7:00 PM onward, once for tomorrow)
+    const tomorrow = new Date(now);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const tomorrowStr = formatLocalYMD(tomorrow);
+
+    if (
+      settings.tomorrowSeva &&
+      hour >= 19 &&
+      localStorage.getItem(SEVA_TOMORROW_KEY) !== tomorrowStr &&
+      myMember
+    ) {
+      const tomorrowMidnight = new Date(
+        tomorrow.getFullYear(),
+        tomorrow.getMonth(),
+        tomorrow.getDate(),
+        0,
+        0,
+        0,
+        0,
+      );
+      const overrides = await localDb.getOverridesByDateRange([tomorrowStr]);
+      const dayOverrides = overrides.filter(o => o.dateStr === tomorrowStr || o.dateStr === 'CONTINUOUS');
+      const assignments = calculateDailyAssignments(tomorrowMidnight, allMembers, allServices, dayOverrides);
+      const myTomorrow = assignments.filter(a => a.member.id === myMember.id && !a.isAbsent);
+
+      if (myTomorrow.length > 0) {
+        const names = myTomorrow.map(a => (isBn ? a.service.nameBn : a.service.nameEn)).join(', ');
+        await dispatchSystemPushNotification({
+          title: isBn ? 'আগামীকালের সেবা প্রস্তুতি' : "Tomorrow's Seva Preview",
+          body: isBn
+            ? `আগামীকাল আপনার সেবা: ${names}`
+            : `Tomorrow your assigned seva: ${names}`,
+          url: '/service-cycle',
+          tag: `voice-seva-tomorrow-${tomorrowStr}`,
+          category: 'TOMORROW_SEVA',
+        });
+
+        localStorage.setItem(SEVA_TOMORROW_KEY, tomorrowStr);
+      }
+    }
+
+    // 3. Weekly Friday Evening Sadhana Audit Reminder (Friday, 7:00 PM+)
+    if (
+      settings.sadhanaAudit &&
+      now.getDay() === 5 &&
+      hour >= 19 &&
+      localStorage.getItem(SADHANA_FRIDAY_KEY) !== todayStr
+    ) {
       await dispatchSystemPushNotification({
-        title: `🌸 আজকের সেবা দায়িত্ব • ${myMember.fullName}`,
-        body: `আজ আপনার সেবা: ${serviceNameBn} (${serviceNameEn})\nসময়সূচি: ${timing}`,
-        url: '/#/service-cycle',
-        tag: `voice-seva-${todayStr}`
+        title: isBn ? 'সাপ্তাহিক সাধনা অডিট রিমাইন্ডার' : 'Weekly Sadhana Report Reminder',
+        body: isBn
+          ? 'আজকের সাপ্তাহিক জপ ও সাধনা রিপোর্ট জমা দিতে ভুলবেন না।'
+          : 'Please submit your weekly Japa & Sadhana card before night.',
+        url: '/sadhana',
+        tag: `voice-sadhana-${todayStr}`,
+        category: 'SADHANA',
       });
 
-      localStorage.setItem('advaita_last_seva_duty_alert_date', todayStr);
+      localStorage.setItem(SADHANA_FRIDAY_KEY, todayStr);
     }
   } catch (e) {
-    console.warn('Error checking daily seva duty:', e);
+    console.warn('Error checking scheduled seva/sadhana alerts:', e);
   }
 };
 
 /**
- * Check and alert upcoming festivals & Ekadashi (Next Day Reminders)
+ * Start background notification polling + visibility focus sync for Web/PWA & Desktop sessions.
  */
-export const checkAndAlertNextDayFestivals = async () => {
-  const tomorrow = new Date();
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowStr = tomorrow.toISOString().split('T')[0];
+export const initNotificationScheduler = (userId?: string, profileName?: string): (() => void) => {
+  const runScheduledChecks = () => {
+    void checkAndAlertNextDayFestivals();
+    void checkAndAlertDailySeva(userId, profileName);
+  };
 
-  const lastAlertedDate = localStorage.getItem('advaita_last_festival_alert_date');
-  if (lastAlertedDate === tomorrowStr) return;
+  // Run slightly delayed after mount so Toaster & UI listeners are ready
+  const startupTimer = window.setTimeout(() => {
+    void syncAnnouncementsFromSupabase();
+    runScheduledChecks();
+  }, 1200);
 
-  try {
-    const event = CALENDAR_2026_DATA.find(ev => ev.date === tomorrowStr);
-    if (event) {
-      const isEkadashi = event.type === 'EKADASHI';
-      const title = isEkadashi 
-        ? `🌙 আগামীকাল: ${event.nameBn} (${event.nameEn})`
-        : `🪷 আগামীকাল মহোৎসব: ${event.nameBn} (${event.nameEn})`;
-      
-      const body = `${event.fastingBn || event.fastingEn}\n${event.paranaBn ? `পারণ: ${event.paranaBn}` : ''}`;
+  // Check service/festival schedules every 60 seconds while app stays open
+  const checkInterval = window.setInterval(runScheduledChecks, 60_000);
+  // Sync remote announcements every 2 minutes
+  const syncInterval = window.setInterval(() => {
+    void syncAnnouncementsFromSupabase();
+  }, 120_000);
 
-      await dispatchSystemPushNotification({
-        title,
-        body,
-        url: '/#/calendar',
-        tag: `voice-festival-${tomorrowStr}`
-      });
-
-      localStorage.setItem('advaita_last_festival_alert_date', tomorrowStr);
+  const handleVisibility = () => {
+    if (document.visibilityState === 'visible') {
+      void syncAnnouncementsFromSupabase();
+      runScheduledChecks();
     }
-  } catch (e) {
-    console.warn('Error checking upcoming festivals:', e);
-  }
+  };
+
+  document.addEventListener('visibilitychange', handleVisibility);
+
+  return () => {
+    window.clearTimeout(startupTimer);
+    window.clearInterval(checkInterval);
+    window.clearInterval(syncInterval);
+    document.removeEventListener('visibilitychange', handleVisibility);
+  };
 };

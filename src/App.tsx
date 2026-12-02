@@ -1,26 +1,28 @@
-import { HashRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { HashRouter as Router, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { useEffect, useState, Suspense, lazy, type ReactNode } from 'react';
+import { Bell } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
 import Navbar from './components/layout/Navbar';
 import FloatingActionBar from './components/layout/FloatingActionBar';
 import { BottomNavBar } from './components/layout/BottomNavBar';
 import { FallingFlowers } from './components/effects/FallingFlowers';
-import { CornerThemeButton } from './components/theme/CornerThemeButton';
 import { InstallPromptBanner } from './components/pwa/InstallPromptBanner';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
-import { Toaster } from 'react-hot-toast';
+import toast, { Toaster } from 'react-hot-toast';
 import { initializeOneSignal } from './utils/onesignal';
 import { scheduleDailyNotifications } from './utils/notificationScheduler';
-import { 
-  initRealtimeAnnouncementListener, 
-  checkAndAlertDailySeva, 
-  checkAndAlertNextDayFestivals 
+import {
+  initNotificationScheduler,
+  initRealtimeAnnouncementListener,
+  LIVE_NOTIFICATION_EVENT,
+  type LiveNotificationDetail,
 } from './services/unifiedNotificationService';
 import { getThemeSettings, applyThemeToDOM, THEME_UPDATED_EVENT, isDarkEffective, type ThemeSettingsState } from './utils/themeSettings';
 
 // Lazy Loaded Modules (Instant First Paint & Ultra-Small Initial Bundle)
 const HubHome = lazy(() => import('./pages/HubHome'));
+const ExplorePage = lazy(() => import('./pages/explore/ExplorePage'));
 const SyllabusExplorer = lazy(() => import('./pages/syllabus/SyllabusExplorer'));
 const SadhanaTracker = lazy(() => import('./pages/sadhana/SadhanaTracker'));
 const AdvaitaOrgPage = lazy(() => import('./pages/management/AdvaitaOrgPage'));
@@ -121,6 +123,7 @@ const ProtectedRoute = ({
 
 const AppContent = () => {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [themeSettings, setThemeSettings] = useState<ThemeSettingsState>(() => getThemeSettings());
 
   useEffect(() => {
@@ -138,6 +141,47 @@ const AppContent = () => {
     return () => window.removeEventListener(THEME_UPDATED_EVENT, handleUpdate);
   }, []);
 
+  // Live in-app clickable notification banner listener (works even before OS push permission is granted)
+  useEffect(() => {
+    const handleLiveNotif = (e: Event) => {
+      const detail = (e as CustomEvent<LiveNotificationDetail>).detail;
+      if (!detail) return;
+
+      toast.custom(
+        t => (
+          <div
+            onClick={() => {
+              toast.dismiss(t.id);
+              navigate(detail.url || '/');
+            }}
+            className={`max-w-sm w-full bg-white dark:bg-slate-900 border border-emerald-500/40 dark:border-emerald-400/30 shadow-xl rounded-xl p-3 flex items-start gap-2.5 cursor-pointer transition-all ${
+              t.visible ? 'animate-fade-in' : 'opacity-0'
+            }`}
+          >
+            <div className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0 mt-0.5">
+              <Bell size={15} />
+            </div>
+            <div className="flex-1 min-w-0 text-left">
+              <p className="text-xs font-semibold text-slate-900 dark:text-white leading-snug line-clamp-1">
+                {detail.title}
+              </p>
+              <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug mt-0.5 line-clamp-2">
+                {detail.body}
+              </p>
+            </div>
+            <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 shrink-0 self-center">
+              Open
+            </span>
+          </div>
+        ),
+        { id: detail.tag, duration: 6000, position: 'top-right' },
+      );
+    };
+
+    window.addEventListener(LIVE_NOTIFICATION_EVENT, handleLiveNotif);
+    return () => window.removeEventListener(LIVE_NOTIFICATION_EVENT, handleLiveNotif);
+  }, [navigate]);
+
   // Realtime Cloud Announcement Push Listener (Listens for broadcasts from managers/admins)
   useEffect(() => {
     const unsubscribe = initRealtimeAnnouncementListener();
@@ -146,14 +190,13 @@ const AppContent = () => {
     };
   }, []);
 
-  // Check automated next-day festival alerts & daily seva duty alerts
+  // Scheduled automated checks: Daily Seva, Tomorrow Seva, Approaching Festivals, Sadhana & Remote Notices
   useEffect(() => {
-    checkAndAlertNextDayFestivals();
-
-    if (user) {
+    if (user?.id) {
       scheduleDailyNotifications(user.id);
-      checkAndAlertDailySeva(user.id);
     }
+    const stopScheduler = initNotificationScheduler(user?.id, user?.user_metadata?.full_name);
+    return () => stopScheduler();
   }, [user]);
 
   return (
@@ -186,7 +229,6 @@ const AppContent = () => {
       <Navbar />
       <FloatingActionBar />
       <BottomNavBar />
-      <CornerThemeButton />
       <InstallPromptBanner />
       <main className="flex-1 pb-28 sm:pb-20 relative z-10">
         <Toaster 
@@ -227,6 +269,7 @@ const AppContent = () => {
             <Routes>
               {/* Public Hub Landing Cards (Open to all visitors & members) */}
               <Route path="/" element={<HubHome />} />
+              <Route path="/explore" element={<ExplorePage />} />
               <Route path="/syllabus" element={<SyllabusExplorer />} />
               <Route path="/management" element={<AdvaitaOrgPage />} />
               <Route path="/preaching" element={<PreachersToolkit />} />

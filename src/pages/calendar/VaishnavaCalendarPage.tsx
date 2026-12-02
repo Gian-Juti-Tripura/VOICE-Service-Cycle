@@ -2,9 +2,8 @@ import React, { useState } from 'react';
 import { CALENDAR_2026_DATA } from '../../data/calendar2026Data';
 import { useLanguage } from '../../context/LanguageContext';
 import { 
-  Calendar as CalendarIcon, Clock, ArrowLeft, Search, Moon, Utensils
+  Clock, Search, Moon, Utensils
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
 
 export const VaishnavaCalendarPage: React.FC = () => {
   const { language } = useLanguage();
@@ -22,39 +21,24 @@ export const VaishnavaCalendarPage: React.FC = () => {
   });
 
   return (
-    <div className="min-h-screen bg-slate-50/50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-8 px-4 sm:px-6 lg:px-8 transition-colors duration-300 font-sans">
-      <div className="max-w-6xl mx-auto space-y-6">
-        
-        {/* Back Button */}
-        <div className="flex items-center justify-between pb-1">
-          <Link 
-            to="/" 
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-amber-600 dark:hover:text-amber-400 hover:border-amber-500/40 shadow-xs hover:shadow-sm transition-all group shrink-0"
-          >
-            <ArrowLeft size={15} className="group-hover:-translate-x-1 transition-transform text-amber-600 dark:text-amber-400" />
-            <span>{language === 'bn' ? 'হাব হোমে ফিরে যান' : 'Back to Hub Home'}</span>
-          </Link>
-          <span className="text-[11px] font-bold text-slate-400 hidden sm:inline">
-            {language === 'bn' ? '২০২৬ বৈষ্ণব ক্যালেন্ডার' : '2026 ISKCON Vaishnava Calendar'}
-          </span>
-        </div>
+    <div className="min-h-screen bg-transparent text-slate-900 dark:text-slate-100 py-5 sm:py-6 px-4 sm:px-6 lg:px-8 transition-colors duration-300 font-sans">
+      <div className="max-w-6xl mx-auto space-y-5">
 
-        {/* Hero Banner */}
-        <div className="relative overflow-hidden rounded-3xl p-6 sm:p-8 bg-gradient-to-r from-yellow-600 via-amber-600 to-yellow-800 text-white shadow-xl">
-          <div className="relative z-10 space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-xs font-bold backdrop-blur-md">
-              <CalendarIcon size={13} />
-              <span>Official ISKCON Calendar 2026 • Bangladesh &amp; Chittagong Timetable</span>
-            </div>
-            <h1 className="text-2xl sm:text-4xl font-black tracking-tight">
-              {language === 'bn' ? '২০২৬ বৈষ্ণব ক্যালেন্ডার ও উৎসব তালিকা' : '2026 Vaishnava Calendar & Festivals'}
+        {/* Clean Minimal Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-200/80 dark:border-slate-800">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {language === 'bn' ? '২০২৬ বৈষ্ণব পঞ্জিকা ও উৎসব' : 'Vaishnava Calendar 2026'}
             </h1>
-            <p className="text-xs sm:text-sm text-yellow-100 max-w-2xl leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
               {language === 'bn'
-                ? 'একাদশী ব্রত, পারণ সময়সূচি, শ্রীশ্রী গৌর পূর্ণিমা, জন্মাষ্টমী, রাধাষ্টমী ও শ্রীল প্রভুপাদের ব্যাসপূজা মহোৎসব তালিকা এবং আশ্রম সেবা বণ্টন।'
-                : 'All 2026 Ekadashis, Parana breaking timings, major festivals (Gaura Purnima, Janmashtami, Ratha Yatra, Vyasa-puja) & seva duties.'}
+                ? 'একাদশী ব্রত, পারণ সময়সূচি ও প্রধান উৎসবের তালিকা'
+                : 'Ekadashi fasts, Parana timings & major temple festivals'}
             </p>
           </div>
+          <span className="text-[11px] font-medium text-amber-800 dark:text-amber-300 bg-amber-500/10 px-2.5 py-1 rounded-lg border border-amber-500/20 w-fit">
+            Chittagong Timetable
+          </span>
         </div>
 
         {/* Search & Filters */}

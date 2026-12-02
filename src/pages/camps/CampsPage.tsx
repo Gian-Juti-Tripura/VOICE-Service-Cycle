@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { DETAILED_CAMPS_DATA, type CampDetailItem } from '../../data/campsData';
 import { useLanguage } from '../../context/LanguageContext';
 import { 
-  Tent, MapPin, Clock, ArrowLeft, 
+  MapPin, Clock, 
   Calendar, ShieldAlert,
-  Search, Sparkles, Send, CheckCircle2,
+  Search, Send, CheckCircle2,
   Backpack, Flame
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -36,44 +36,27 @@ export const CampsPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-8 px-4 sm:px-6 lg:px-8 font-sans transition-colors duration-300">
-      <div className="max-w-6xl mx-auto space-y-6">
-        
-        {/* Top Navigation */}
-        <div className="flex items-center justify-between pb-1">
-          <Link 
-            to="/" 
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-amber-600 dark:hover:text-amber-400 shadow-xs hover:shadow-md transition-all duration-200 group shrink-0"
-          >
-            <ArrowLeft size={15} className="group-hover:-translate-x-1 transition-transform text-amber-600 dark:text-amber-400" />
-            <span>{language === 'bn' ? 'হাব হোমে ফিরে যান' : 'Back to Hub Home'}</span>
-          </Link>
-          <div className="flex items-center gap-2">
-            <Link
-              to="/courses"
-              className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1"
-            >
-              <span>{language === 'bn' ? '🎓 সকল কোর্স ও কারিকুলাম দেখুন' : '🎓 View Academic Courses →'}</span>
-            </Link>
-          </div>
-        </div>
+    <div className="min-h-screen bg-transparent text-slate-900 dark:text-slate-100 py-5 sm:py-6 px-4 sm:px-6 lg:px-8 font-sans transition-colors duration-300">
+      <div className="max-w-6xl mx-auto space-y-5">
 
-        {/* Hero Header */}
-        <div className="relative overflow-hidden rounded-3xl p-6 sm:p-8 bg-gradient-to-r from-amber-600 via-orange-600 to-rose-700 text-white shadow-xl">
-          <div className="relative z-10 space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-xs font-bold backdrop-blur-md">
-              <Tent size={14} />
-              <span>Advaita VOICE • Youth Retreats &amp; Holy Dham Yatras</span>
-            </div>
-            <h1 className="text-2xl sm:text-4xl font-black tracking-tight">
-              {language === 'bn' ? 'অফিসিয়াল ৪-বর্ষীয় আবাসিক ক্যাম্প ও কর্মশালা' : 'Official 4-Year VOICE Residential Camps'}
+        {/* Clean Minimal Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-200/80 dark:border-slate-800">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {language === 'bn' ? 'আবাসিক ক্যাম্প ও কর্মশালা' : 'VOICE Camps & Retreats'}
             </h1>
-            <p className="text-xs sm:text-sm text-amber-100 max-w-2xl leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
               {language === 'bn'
-                ? 'সংকল্প, স্ফূর্তি, উৎসাহ, উৎকর্ষ, SRCGD, নিষ্ঠা, FTW, FEC, আশ্রয়, শরণাগতি ও সভা ক্যাম্পের প্রামাণিক সিলেবাস ও বিস্তারিত সূচি।'
-                : 'Official syllabus guidelines, schedules, prerequisites, and registration for all 13 accredited residential camps.'}
+                ? '৪-বর্ষীয় আবাসিক ক্যাম্প, সময়সূচি ও নিবন্ধন'
+                : '13 residential retreats, schedules & registration'}
             </p>
           </div>
+          <Link
+            to="/courses"
+            className="text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline w-fit"
+          >
+            {language === 'bn' ? 'একাডেমিক কোর্স →' : 'View Academic Courses →'}
+          </Link>
         </div>
 
         {/* 2-Column Layout: Left = Camps Directory, Right = Selected Camp Detailed Sub-sections */}
@@ -197,9 +180,8 @@ export const CampsPage: React.FC = () => {
 
               {/* Sub-section 1: Vision & Spiritual Purpose */}
               <div className="p-3.5 rounded-2xl bg-amber-50/60 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 space-y-1 text-xs">
-                <span className="text-[10px] font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wide flex items-center gap-1">
-                  <Sparkles size={12} />
-                  <span>{language === 'bn' ? 'ক্যাম্পের লক্ষ্য ও দূরদৃষ্টি (Vision)' : 'Camp Vision & Purpose'}</span>
+                <span className="text-[10.5px] font-semibold text-amber-800 dark:text-amber-300 uppercase tracking-wide block">
+                  {language === 'bn' ? 'ক্যাম্পের লক্ষ্য' : 'Camp Vision & Purpose'}
                 </span>
                 <p className="font-medium text-slate-700 dark:text-slate-200 leading-relaxed">
                   {language === 'bn' ? selectedCamp.visionBn : selectedCamp.visionEn}

@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
+import { 
+  Headphones, Video, Search, X, BookOpen
+} from 'lucide-react';
 import { UNIFIED_LECTURES_DATA } from '../../data/unifiedLectureData';
 import { useLanguage } from '../../context/LanguageContext';
-import { 
-  ArrowLeft, Headphones, Video, Search, X, BookOpen
-} from 'lucide-react';
-import { Link } from 'react-router-dom';
 
 export const UnifiedLectureLibrary: React.FC = () => {
   const { language } = useLanguage();
@@ -16,59 +15,46 @@ export const UnifiedLectureLibrary: React.FC = () => {
   const sections = UNIFIED_LECTURES_DATA[activeSpeaker];
 
   return (
-    <div className="min-h-screen bg-slate-50/50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pt-6 pb-28 px-3 sm:px-6 lg:px-8 transition-colors duration-300 font-sans">
-      <div className="max-w-4xl mx-auto space-y-6">
-        
-        {/* Back Button */}
-        <div className="flex items-center justify-between pb-1">
-          <Link 
-            to="/" 
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-primary-600 dark:hover:text-primary-400 hover:border-primary-500/40 shadow-sm transition-all group shrink-0"
-          >
-            <ArrowLeft size={15} className="group-hover:-translate-x-1 transition-transform text-primary-600 dark:text-primary-400" />
-            <span>{language === 'bn' ? 'হাব হোমে ফিরে যান' : 'Back to Hub Home'}</span>
-          </Link>
-          <span className="text-[11px] font-bold text-slate-400 hidden sm:inline">
-            Official VOICE Syllabus Format
+    <div className="min-h-screen bg-transparent text-slate-900 dark:text-slate-100 py-5 sm:py-6 px-3 sm:px-6 lg:px-8 transition-colors duration-300 font-sans">
+      <div className="max-w-4xl mx-auto space-y-5">
+
+        {/* Clean Minimal Page Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-200/80 dark:border-slate-800">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {language === 'bn' ? 'ভয়েস মিডিয়া লাইব্রেরি' : 'Media Library'}
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+              {language === 'bn'
+                ? 'শ্রীল প্রভুপাদ ও রাধেশ্যাম প্রভুর লেকচার আর্কাইভ'
+                : 'Lectures of Srila Prabhupada & HG Radheshyam Prabhu'}
+            </p>
+          </div>
+          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-200/80 dark:border-slate-700 w-fit">
+            VOICE Syllabus Archive
           </span>
         </div>
 
-        {/* Hero Banner */}
-        <div className="relative overflow-hidden rounded-3xl p-6 sm:p-8 text-white shadow-xl transition-all duration-500 bg-gradient-to-r from-[#2c1a0e] via-[#4a2714] to-[#2c1a0e] border-2 border-[#e2a850]">
-          <div className="relative z-10 text-center space-y-2">
-            <h1 className="text-2xl sm:text-3xl font-black tracking-widest text-[#f7b731] font-serif uppercase">
-              {language === 'bn' ? 'ভয়েস মিডিয়া লাইব্রেরি' : 'VOICE Media Library'}
-            </h1>
-            <p className="text-xs sm:text-sm text-white/80 max-w-2xl mx-auto leading-relaxed italic">
-              {language === 'bn' 
-                ? 'ভয়েস সিলেবাস অনুসারে শ্রীল প্রভুপাদ এবং রাধেশ্যাম প্রভুর সম্পূর্ণ লেকচার আর্কাইভ।' 
-                : 'The complete archive of Srila Prabhupada and HG Radheshyam Prabhu lectures exactly as per the VOICE Syllabus.'}
-            </p>
-          </div>
-        </div>
-
         {/* Main Speaker Toggle Tabs */}
-        <div className="flex bg-slate-200/50 dark:bg-slate-800/50 p-1.5 rounded-2xl">
+        <div className="flex bg-slate-100 dark:bg-slate-900 p-1 rounded-xl border border-slate-200/80 dark:border-slate-800">
           <button
             onClick={() => { setActiveSpeaker('PRABHUPADA'); setSearchQuery(''); setSelectedSectionIndex('ALL'); }}
-            className={`flex-1 py-3 px-4 rounded-xl text-sm font-black flex items-center justify-center gap-2 transition-all ${
+            className={`flex-1 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
               activeSpeaker === 'PRABHUPADA'
-                ? 'bg-white dark:bg-slate-900 text-amber-600 shadow-md border border-amber-500/20'
-                : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
-            <span className="text-xl">🪷</span> 
             {language === 'bn' ? 'শ্রীল প্রভুপাদ বাণী' : 'Srila Prabhupada Vani'}
           </button>
           <button
             onClick={() => { setActiveSpeaker('RADHESHYAM'); setSearchQuery(''); setSelectedSectionIndex('ALL'); }}
-            className={`flex-1 py-3 px-4 rounded-xl text-sm font-black flex items-center justify-center gap-2 transition-all ${
+            className={`flex-1 py-2.5 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
               activeSpeaker === 'RADHESHYAM'
-                ? 'bg-white dark:bg-slate-900 text-indigo-600 shadow-md border border-indigo-500/20'
-                : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800'
+                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
-            <span className="text-xl">🎙️</span> 
             {language === 'bn' ? 'রাধেশ্যাম প্রভু ভিডিও' : 'Radheshyam Prabhu Videos'}
           </button>
         </div>
