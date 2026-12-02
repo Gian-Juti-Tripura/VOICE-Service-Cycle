@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { localDb } from '../../utils/localDb';
+import { useSupabaseSync } from '../../hooks/useSupabaseSync';
 import type { ServiceDefinition } from '../../types';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
@@ -22,21 +23,24 @@ export default function ServicesList() {
 
   const isManagerOrAdmin = role === 'INTERNAL_MANAGER' || role === 'ADMIN';
 
-  useEffect(() => {
-    async function fetchServices() {
-      try {
-        const servicesList = await localDb.getServices();
-        servicesList.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
-        setServices(servicesList);
-      } catch (err: any) {
-        console.error('Error fetching services:', err);
-        setError(err.message || "Failed to load services.");
-      } finally {
-        setLoading(false);
-      }
+  const fetchServices = useCallback(async () => {
+    try {
+      const servicesList = await localDb.getServices();
+      servicesList.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+      setServices(servicesList);
+    } catch (err: any) {
+      console.error('Error fetching services:', err);
+      setError(err.message || "Failed to load services.");
+    } finally {
+      setLoading(false);
     }
-    fetchServices();
   }, []);
+
+  useEffect(() => {
+    void fetchServices();
+  }, [fetchServices]);
+
+  useSupabaseSync(['services'], fetchServices);
 
   const handleExportPdf = async () => {
     try {

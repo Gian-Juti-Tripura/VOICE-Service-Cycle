@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { ServiceCycleHeader } from '../../components/layout/ServiceCycleHeader';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { localDb } from '../../utils/localDb';
+import { useSupabaseSync } from '../../hooks/useSupabaseSync';
 import type { Member, ServiceDefinition } from '../../types';
 import { 
   calculateEmergencyAssignments, 
@@ -65,8 +66,21 @@ export const EmergencyRosterPage: React.FC = () => {
     year: 'numeric'
   });
 
+  const initializeDefaults = useCallback((mList: Member[], sList: ServiceDefinition[], oList: any[] = []) => {
+    // Exclude members marked ABSENT for this date
+    const absentIds = oList
+      .filter(o => (o.dateStr === selectedDateIso || o.dateStr === 'CONTINUOUS') && (o.status === 'ABSENT' || o.status === 'REPLACED'))
+      .map(o => o.memberId);
+
+    const activePresentM = mList.filter(m => m.isActive && !absentIds.includes(m.id));
+    const defaultPresent = (activePresentM.length <= 6 ? activePresentM : activePresentM.slice(0, 6)).map(m => m.id);
+    setPresentMemberIds(defaultPresent);
+    setActiveServiceIds(sList.filter(s => s.isActive).map(s => s.id));
+    setCustomAssignments({});
+  }, [selectedDateIso]);
+
   // Load initial members and services from localDb
-  const loadBaseData = async () => {
+  const loadBaseData = useCallback(async () => {
     setLoading(true);
     try {
       const [membersData, servicesData, overridesData] = await Promise.all([
@@ -76,7 +90,7 @@ export const EmergencyRosterPage: React.FC = () => {
       ]);
 
       const sortedM = [...membersData].sort((a, b) => a.cycleOrder - b.cycleOrder);
-      const sortedS = [...servicesData].sort((a, b) => parseInt(a.id, 10) - parseInt(b.id, 10));
+      const sortedS = [...servicesData].sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
 
       setAllMembers(sortedM);
       setAllServices(sortedS);
@@ -112,24 +126,15 @@ export const EmergencyRosterPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  };
-
-  const initializeDefaults = (mList: Member[], sList: ServiceDefinition[], oList: any[] = []) => {
-    // Exclude members marked ABSENT for this date
-    const absentIds = oList
-      .filter(o => (o.dateStr === selectedDateIso || o.dateStr === 'CONTINUOUS') && (o.status === 'ABSENT' || o.status === 'REPLACED'))
-      .map(o => o.memberId);
-
-    const activePresentM = mList.filter(m => m.isActive && !absentIds.includes(m.id));
-    const defaultPresent = (activePresentM.length <= 6 ? activePresentM : activePresentM.slice(0, 6)).map(m => m.id);
-    setPresentMemberIds(defaultPresent);
-    setActiveServiceIds(sList.filter(s => s.isActive).map(s => s.id));
-    setCustomAssignments({});
-  };
+  }, [selectedDateIso, initializeDefaults]);
 
   useEffect(() => {
-    loadBaseData();
-  }, [selectedDateIso]);
+    void loadBaseData();
+  }, [loadBaseData]);
+
+  useSupabaseSync(['members', 'services', 'assignment_overrides'], () => {
+    void loadBaseData();
+  });
 
   // Persist config to localStorage whenever modified
   const saveCurrentConfig = (

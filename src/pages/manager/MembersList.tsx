@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { localDb } from '../../utils/localDb';
+import { useSupabaseSync } from '../../hooks/useSupabaseSync';
 import type { Member } from '../../types';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
@@ -21,21 +22,24 @@ export default function MembersList() {
 
   const isManagerOrAdmin = role === 'INTERNAL_MANAGER' || role === 'ADMIN';
 
-  useEffect(() => {
-    async function fetchMembers() {
-      try {
-        const membersList = await localDb.getMembers();
-        membersList.sort((a, b) => a.cycleOrder - b.cycleOrder);
-        setMembers(membersList);
-      } catch (err: any) {
-        console.error('Error fetching members:', err);
-        setError(err.message || "Failed to load members.");
-      } finally {
-        setLoading(false);
-      }
+  const fetchMembers = useCallback(async () => {
+    try {
+      const membersList = await localDb.getMembers();
+      membersList.sort((a, b) => a.cycleOrder - b.cycleOrder);
+      setMembers(membersList);
+    } catch (err: any) {
+      console.error('Error fetching members:', err);
+      setError(err.message || "Failed to load members.");
+    } finally {
+      setLoading(false);
     }
-    fetchMembers();
   }, []);
+
+  useEffect(() => {
+    void fetchMembers();
+  }, [fetchMembers]);
+
+  useSupabaseSync(['members'], fetchMembers);
 
   const handleExportPdf = async () => {
     try {
