@@ -6,7 +6,7 @@ import {
   Calendar, Check, Copy, 
   ChevronLeft, ChevronRight, 
   Moon, Sun, X, Send, Share2,
-  History, Award, Globe,
+  History, Award, Globe, Pencil,
   Download, Shield, Eye, ExternalLink, Key, UserCheck,
   RefreshCw, Clock
 } from 'lucide-react';
@@ -34,6 +34,7 @@ import {
   saveBulkDailyDisciplineEntriesToCloud,
   saveDisciplineStudents,
   updateStudentStrikesInCloud,
+  updateStudentNameInCloud,
   autoMigrateLocalDataToSupabase
 } from '../../services/disciplineStorageService';
 import { shareToWhatsAppOrSystem } from '../../utils/shareUtils';
@@ -147,6 +148,8 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
   const [copiedJustNow, setCopiedJustNow] = useState<boolean>(false);
   const [activeStatusStudentId, setActiveStatusStudentId] = useState<string | null>(null);
   const [manageGroupTarget, setManageGroupTarget] = useState<GroupType | null>(null);
+  const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
+  const [editingNameDraft, setEditingNameDraft] = useState<string>('');
 
   // Clean Sanga Time Picker modal state (replaces window.prompt)
   const [timePickerTarget, setTimePickerTarget] = useState<{
@@ -519,6 +522,36 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
     }
   };
 
+  // Edit devotee display name (short names -> full Prabhu names) & sync to Supabase
+  const handleUpdateDevoteeName = async (studentId: string, nextName: string) => {
+    const cleaned = cleanName(nextName);
+    if (!cleaned) {
+      toast.error(isBn ? 'নাম খালি রাখা যাবে না' : 'Name cannot be empty');
+      return;
+    }
+
+    const updatedStudents = students.map(s =>
+      s.id === studentId ? { ...s, name: cleaned } : s
+    );
+    setStudents(updatedStudents);
+    setEditingStudentId(null);
+    setEditingNameDraft('');
+
+    try {
+      localStorage.setItem(STORAGE_STUDENTS_KEY, JSON.stringify(updatedStudents));
+    } catch (e) {
+      console.warn('LocalStorage save failed for student name update:', e);
+    }
+
+    const synced = await updateStudentNameInCloud(studentId, cleaned);
+    triggerHaptic('success');
+    toast.success(
+      synced
+        ? (isBn ? `নাম "${cleaned}" আপডেট হয়েছে` : `Name updated to "${cleaned}"`)
+        : (isBn ? `নাম "${cleaned}" সেভ হয়েছে (Local)` : `Name saved as "${cleaned}" (Local)`)
+    );
+  };
+
   // Uncapped strikes map for all students in current selected verdict month (never stops at 3)
   const devoteeStrikesMap = useMemo(() => {
     const recordedDatesInMonth = Object.keys(dailyRecords).filter(d =>
@@ -545,6 +578,15 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
 
   // Clean student name
   const cleanName = (n?: string | null) => (n || '').replace(/\s*\(Pranto C Das\)/gi, '').replace(/\s*\(Sangakara Das\)/gi, '').trim();
+
+  // Format devotee name cleanly for WhatsApp/Text reports (strip trailing "P." so "Prabhu" is never repeated)
+  const formatReportDevoteeName = (rawName?: string | null): string => {
+    const base = cleanName(rawName)
+      .replace(/\s+Prabhu\.?$/i, '')
+      .replace(/\s+P\.?$/i, '')
+      .trim();
+    return base ? `${base} Prabhu` : 'Devotee Prabhu';
+  };
 
   // Full Month Dates for Matrix
   const recordedDates = useMemo(() => {
@@ -591,7 +633,7 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
     text += `*𝒱𝑜𝒾𝒸𝑒 𝒟𝑒𝓋𝑜𝓉𝑒𝑒𝓈* (Observed at ${vObs}).\n\n`;
     voiceList.forEach(s => {
       const entry = getEntry(s.id);
-      const name = cleanName(s.name).endsWith('Prabhu') ? cleanName(s.name) : `${cleanName(s.name)} Prabhu`;
+      const name = formatReportDevoteeName(s.name);
       if (entry.isAbsent) {
         const reason = entry.absenceReason ? ` (${formatReasonText(entry.absenceReason, isBn)})` : '';
         text += `*•${name}:*  Absent ${reason}.\n`;
@@ -606,7 +648,7 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
     text += `\n*𝐿𝑜𝓉𝓊𝓈 𝒟𝑒𝓋𝑜𝓉𝑒𝑒𝓈* (Observed at ${lObs})\n\n`;
     lotusList.forEach(s => {
       const entry = getEntry(s.id);
-      const name = cleanName(s.name).endsWith('Prabhu') ? cleanName(s.name) : `${cleanName(s.name)} Prabhu`;
+      const name = formatReportDevoteeName(s.name);
       if (entry.isAbsent) {
         const reason = entry.absenceReason ? ` (${formatReasonText(entry.absenceReason, isBn)})` : '';
         text += `*•${name}:*  Absent ${reason}.\n`;
@@ -638,7 +680,7 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
       let block = '';
       list.forEach(s => {
         const entry = getEntry(s.id);
-        const name = cleanName(s.name).endsWith('Prabhu') ? cleanName(s.name) : `${cleanName(s.name)} Prabhu`;
+        const name = formatReportDevoteeName(s.name);
         if (entry.isAbsent) {
           const reason = entry.absenceReason ? ` (${formatReasonText(entry.absenceReason, isBn)})` : '';
           block += `*•${name}:* Absent${reason}.\n`;
@@ -1937,23 +1979,68 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
           const strikes = devoteeStrikesMap[targetStudent.id]?.strikes ?? targetStudent.monthlyStrikes;
           const isNight = auditMode === 'NIGHT';
           const isOnTime = isNight ? (!entry.isAbsent && entry.sleptOnTime) : (!entry.isAbsent && entry.morningProgramOnTime);
+          const isEditingThisName = editingStudentId === targetStudent.id;
 
           return (
             <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
               <div className="bg-white dark:bg-slate-900 rounded-[12px] border border-slate-200 dark:border-slate-700 w-full max-w-[330px] p-4 shadow-2xl space-y-3">
-                <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
-                  <div className="min-w-0">
-                    <h3 className="text-[14px] font-bold text-[#075e54] dark:text-[#25d366] truncate">
-                      {cleanName(targetStudent.name)}
-                    </h3>
-                    <p className="text-[11px] text-[#64748b]">
+                <div className="flex items-start justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
+                  <div className="min-w-0 flex-1">
+                    {isEditingThisName ? (
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          value={editingNameDraft}
+                          autoFocus
+                          onChange={(e) => setEditingNameDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleUpdateDevoteeName(targetStudent.id, editingNameDraft);
+                            if (e.key === 'Escape') {
+                              setEditingStudentId(null);
+                              setEditingNameDraft('');
+                            }
+                          }}
+                          className="w-full px-2 py-1 text-[13px] font-semibold rounded-[6px] bg-[#f8fafc] dark:bg-slate-800 border border-[#25d366] text-[#0f172a] dark:text-slate-100 focus:outline-none"
+                          placeholder="Full Devotee Name..."
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateDevoteeName(targetStudent.id, editingNameDraft)}
+                          className="p-1.5 rounded-[6px] bg-[#075e54] text-white cursor-pointer shrink-0"
+                          title={isBn ? 'সংরক্ষণ' : 'Save'}
+                        >
+                          <Check size={12} />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <h3 className="text-[14px] font-bold text-[#075e54] dark:text-[#25d366] truncate">
+                          {cleanName(targetStudent.name)}
+                        </h3>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingStudentId(targetStudent.id);
+                            setEditingNameDraft(cleanName(targetStudent.name));
+                          }}
+                          className="p-1 rounded text-slate-400 hover:text-[#075e54] dark:hover:text-[#25d366] hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                          title={isBn ? 'নাম পরিবর্তন করুন' : 'Edit name'}
+                        >
+                          <Pencil size={12} />
+                        </button>
+                      </div>
+                    )}
+                    <p className="text-[11px] text-[#64748b] mt-0.5">
                       {targetStudent.group} • {strikes} {isBn ? 'স্ট্রাইক' : strikes === 1 ? 'strike' : 'strikes'}
                     </p>
                   </div>
                   <button
                     type="button"
-                    onClick={() => setActiveStatusStudentId(null)}
-                    className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    onClick={() => {
+                      setActiveStatusStudentId(null);
+                      setEditingStudentId(null);
+                    }}
+                    className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
                   >
                     <X size={15} />
                   </button>
@@ -2080,14 +2167,17 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
         {/* ===================== MODAL 7: GROUP & MEMBER MANAGEMENT (পরিচালনা) ===================== */}
         {manageGroupTarget && (
           <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-            <div className="bg-white dark:bg-slate-900 rounded-[12px] border border-slate-200 dark:border-slate-700 w-full max-w-[350px] p-4 shadow-2xl space-y-3">
+            <div className="bg-white dark:bg-slate-900 rounded-[12px] border border-slate-200 dark:border-slate-700 w-full max-w-[380px] p-4 shadow-2xl space-y-3">
               <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
                 <h3 className="text-[14px] font-bold text-[#075e54] dark:text-[#25d366]">
                   {manageGroupTarget} Devotees • {isBn ? 'পরিচালনা' : 'Manage'}
                 </h3>
                 <button
                   type="button"
-                  onClick={() => setManageGroupTarget(null)}
+                  onClick={() => {
+                    setManageGroupTarget(null);
+                    setEditingStudentId(null);
+                  }}
                   className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   <X size={15} />
@@ -2097,30 +2187,84 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
               <div className="max-h-[55vh] overflow-y-auto space-y-1.5 pr-0.5">
                 {students.filter(s => s.group === manageGroupTarget).map(s => {
                   const stStrikes = devoteeStrikesMap[s.id]?.strikes ?? s.monthlyStrikes;
+                  const isEditing = editingStudentId === s.id;
                   return (
                     <div
                       key={s.id}
                       className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[7px] bg-[#f8fafc] dark:bg-slate-800/70 border border-[#e2e8f0] dark:border-slate-700"
                     >
-                      <div className="min-w-0">
-                        <p className="text-[12.5px] font-semibold text-[#1e293b] dark:text-slate-100 truncate">
-                          {cleanName(s.name)}
-                        </p>
-                        <p className="text-[10.5px] text-[#64748b]">
-                          {stStrikes} {isBn ? 'স্ট্রাইক' : stStrikes === 1 ? 'strike' : 'strikes'}
-                        </p>
-                      </div>
-
-                      {canEditGroup ? (
-                        <button
-                          type="button"
-                          onClick={() => handleUpdateDevoteeGroup(s.id, s.group === 'VOICE' ? 'LOTUS' : 'VOICE')}
-                          className="px-2 py-1 rounded text-[11px] font-bold bg-white dark:bg-slate-900 border border-[#cbd5e1] dark:border-slate-700 text-[#075e54] dark:text-[#25d366] hover:border-[#25d366] cursor-pointer shrink-0"
-                        >
-                          → {s.group === 'VOICE' ? 'LOTUS' : 'VOICE'}
-                        </button>
+                      {isEditing ? (
+                        <div className="flex items-center gap-1 flex-1 min-w-0">
+                          <input
+                            type="text"
+                            value={editingNameDraft}
+                            autoFocus
+                            onChange={(e) => setEditingNameDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') handleUpdateDevoteeName(s.id, editingNameDraft);
+                              if (e.key === 'Escape') {
+                                setEditingStudentId(null);
+                                setEditingNameDraft('');
+                              }
+                            }}
+                            className="flex-1 min-w-0 px-2 py-1 text-[12px] font-semibold rounded bg-white dark:bg-slate-900 border border-[#25d366] text-[#0f172a] dark:text-slate-100 focus:outline-none"
+                            placeholder="Devotee Name..."
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateDevoteeName(s.id, editingNameDraft)}
+                            className="p-1.5 rounded bg-[#075e54] text-white cursor-pointer shrink-0"
+                            title={isBn ? 'সংরক্ষণ' : 'Save'}
+                          >
+                            <Check size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingStudentId(null);
+                              setEditingNameDraft('');
+                            }}
+                            className="p-1.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer shrink-0"
+                            title={isBn ? 'বাতিল' : 'Cancel'}
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
                       ) : (
-                        <span className="text-[11px] font-semibold text-[#64748b] shrink-0">{s.group}</span>
+                        <>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[12.5px] font-semibold text-[#1e293b] dark:text-slate-100 truncate">
+                              {cleanName(s.name)}
+                            </p>
+                            <p className="text-[10.5px] text-[#64748b]">
+                              {stStrikes} {isBn ? 'স্ট্রাইক' : stStrikes === 1 ? 'strike' : 'strikes'}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingStudentId(s.id);
+                                setEditingNameDraft(cleanName(s.name));
+                              }}
+                              className="p-1.5 rounded bg-white dark:bg-slate-900 border border-[#cbd5e1] dark:border-slate-700 text-slate-500 hover:text-[#075e54] dark:hover:text-[#25d366] hover:border-[#25d366] cursor-pointer"
+                              title={isBn ? 'নাম পরিবর্তন করুন' : 'Edit name'}
+                            >
+                              <Pencil size={11} />
+                            </button>
+
+                            {canEditGroup && (
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateDevoteeGroup(s.id, s.group === 'VOICE' ? 'LOTUS' : 'VOICE')}
+                                className="px-2 py-1 rounded text-[11px] font-bold bg-white dark:bg-slate-900 border border-[#cbd5e1] dark:border-slate-700 text-[#075e54] dark:text-[#25d366] hover:border-[#25d366] cursor-pointer"
+                              >
+                                → {s.group === 'VOICE' ? 'LOTUS' : 'VOICE'}
+                              </button>
+                            )}
+                          </div>
+                        </>
                       )}
                     </div>
                   );
@@ -2129,7 +2273,10 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
 
               <button
                 type="button"
-                onClick={() => setManageGroupTarget(null)}
+                onClick={() => {
+                  setManageGroupTarget(null);
+                  setEditingStudentId(null);
+                }}
                 className="w-full py-2 rounded-[8px] bg-[#e2e8f0] dark:bg-slate-800 text-[#334155] dark:text-slate-200 text-xs font-bold cursor-pointer"
               >
                 {isBn ? 'বন্ধ করুন (Close)' : 'Close'}

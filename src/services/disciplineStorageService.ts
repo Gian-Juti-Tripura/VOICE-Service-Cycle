@@ -162,6 +162,32 @@ export async function updateStudentStrikesInCloud(
 }
 
 /**
+ * Update single student's display name in Supabase
+ */
+export async function updateStudentNameInCloud(
+  studentId: string,
+  newName: string
+): Promise<boolean> {
+  const cleaned = cleanStudentName(newName);
+  if (!cleaned) return false;
+  try {
+    const { error } = await supabase
+      .from('discipline_students')
+      .update({ name: cleaned })
+      .eq('id', studentId);
+
+    if (error) {
+      console.warn('Could not update student name in Supabase:', error.message);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error('Network error updating student name in cloud:', err);
+    return false;
+  }
+}
+
+/**
  * Fetch all daily discipline logs from Supabase `daily_discipline_logs`
  * Supabase is the primary truth: updates local storage to mirror Supabase
  */
