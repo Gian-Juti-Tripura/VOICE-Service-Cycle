@@ -167,15 +167,32 @@ export async function updateStudentStrikesInCloud(
  */
 export async function fetchDailyDisciplineLogs(): Promise<Record<string, Record<string, DailyDisciplineEntry>>> {
   try {
-    const { data, error } = await supabase
-      .from('daily_discipline_logs')
-      .select('*')
-      .order('date_str', { ascending: true });
+    const pageSize = 1000;
+    const allRows: any[] = [];
+    let offset = 0;
 
-    if (error || !data || data.length === 0) {
-      if (error) console.warn('Supabase fetch error for daily_discipline_logs:', error.message);
+    while (true) {
+      const { data, error } = await supabase
+        .from('daily_discipline_logs')
+        .select('*')
+        .order('date_str', { ascending: true })
+        .range(offset, offset + pageSize - 1);
+
+      if (error) {
+        console.warn('Supabase fetch error for daily_discipline_logs:', error.message);
+        return getCachedDailyRecords();
+      }
+      if (!data || data.length === 0) break;
+      allRows.push(...data);
+      if (data.length < pageSize) break;
+      offset += pageSize;
+    }
+
+    if (allRows.length === 0) {
       return getCachedDailyRecords();
     }
+
+    const data = allRows;
 
     const records: Record<string, Record<string, DailyDisciplineEntry>> = {};
 

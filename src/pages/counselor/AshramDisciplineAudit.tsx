@@ -6,7 +6,7 @@ import {
   Calendar, Check, Copy, 
   ChevronLeft, ChevronRight, 
   Moon, Sun, X, Send, Share2,
-  History, Award,
+  History, Award, Globe,
   Download, Shield, Eye, ExternalLink, Key, UserCheck,
   RefreshCw, Clock
 } from 'lucide-react';
@@ -107,7 +107,7 @@ const formatCurrentClockTime = (): string => {
 };
 
 export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
-  const { language } = useLanguage();
+  const { language, toggleLanguage } = useLanguage();
   const { user, role: authRole, logout } = useAuth();
   const isBn = language === 'bn';
 
@@ -138,13 +138,15 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
 
   // Sanga Auto Date/Time mode + customizable observation & reporting times (Morning & Night)
   const [isAutoDateTime, setIsAutoDateTime] = useState<boolean>(true);
-  const [nightVoiceObserved, setNightVoiceObserved] = useState<string>('10:00 PM');
-  const [nightLotusObserved, setNightLotusObserved] = useState<string>('11:00 PM');
+  const [nightVoiceObserved, setNightVoiceObserved] = useState<string>('10:10 PM');
+  const [nightLotusObserved, setNightLotusObserved] = useState<string>('10:58 PM');
   const [nightReportingTime, setNightReportingTime] = useState<string>(() => formatCurrentClockTime());
   const [morningVoiceObserved, setMorningVoiceObserved] = useState<string>('04:30 AM');
   const [morningLotusObserved, setMorningLotusObserved] = useState<string>('05:00 AM');
   const [morningReportingTime, setMorningReportingTime] = useState<string>(() => formatCurrentClockTime());
   const [copiedJustNow, setCopiedJustNow] = useState<boolean>(false);
+  const [activeStatusStudentId, setActiveStatusStudentId] = useState<string | null>(null);
+  const [manageGroupTarget, setManageGroupTarget] = useState<GroupType | null>(null);
 
   // Clean Sanga Time Picker modal state (replaces window.prompt)
   const [timePickerTarget, setTimePickerTarget] = useState<{
@@ -393,29 +395,36 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
     };
   };
 
-  // Strict 2-rule strike evaluation (ONLY 2 rules trigger strikes: Late Bed, Late MP)
+  // Uncapped 2-rule strike evaluation: every Late Bed (+1) and every Late MP (+1) keeps counting continuously
+  const countEntryStrikes = (entry?: DailyDisciplineEntry): number => {
+    if (!entry || entry.isAbsent) return 0;
+    return (!entry.sleptOnTime ? 1 : 0) + (!entry.morningProgramOnTime ? 1 : 0);
+  };
+
+  const resolveStrikeStatus = (strikes: number): StudentDisciplineRecord['status'] => {
+    if (strikes === 0) return 'ACTIVE';
+    if (strikes <= 2) return 'WARNED';
+    return strikes >= 5 ? 'DISMISSED' : 'DEMOTION_DUE';
+  };
+
   const calculateDevoteeStrikes = (
-    studentId: string, 
-    records: Record<string, Record<string, DailyDisciplineEntry>>, 
+    studentId: string,
+    records: Record<string, Record<string, DailyDisciplineEntry>>,
     monthPrefix: string,
     manualDelta = 0
   ) => {
-    let violationDays = 0;
-    const recordedDatesInMonth = Object.keys(records).filter(d => 
+    let autoStrikes = 0;
+    const recordedDatesInMonth = Object.keys(records).filter(d =>
       d.startsWith(monthPrefix) && records[d] && records[d][studentId]
     );
 
     recordedDatesInMonth.forEach(d => {
-      const entry = records[d]?.[studentId];
-      if (!entry || entry.isAbsent) return;
-      if (!entry.sleptOnTime || !entry.morningProgramOnTime) {
-        violationDays++;
-      }
+      autoStrikes += countEntryStrikes(records[d]?.[studentId]);
     });
 
-    const totalStrikes = Math.max(0, violationDays + manualDelta);
+    const totalStrikes = Math.max(0, autoStrikes + manualDelta);
     return {
-      autoStrikes: violationDays,
+      autoStrikes,
       strikes: totalStrikes
     };
   };
@@ -454,16 +463,10 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
         targetStudent.manualStrikeDelta ?? 0
       );
 
-      let newStatus: StudentDisciplineRecord['status'] = 'ACTIVE';
       // STOP AUTO PUSH: Devotee group is NEVER automatically changed to LOTUS upon reaching strikes.
       // Group changes are strictly manual decisions by Admin and Managers.
       const currentGroup: GroupType = targetStudent.group;
-
-      if (newStrikes === 1 || newStrikes === 2) {
-        newStatus = 'WARNED';
-      } else if (newStrikes >= 3) {
-        newStatus = newStrikes >= 5 ? 'DISMISSED' : 'DEMOTION_DUE';
-      }
+      const newStatus = resolveStrikeStatus(newStrikes);
 
       if (targetStudent.monthlyStrikes !== newStrikes || targetStudent.status !== newStatus) {
         const updatedStudents = students.map(s => 
@@ -516,25 +519,21 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
     }
   };
 
-  // Strikes map for all students in current selected verdict month
+  // Uncapped strikes map for all students in current selected verdict month (never stops at 3)
   const devoteeStrikesMap = useMemo(() => {
-    const recordedDatesInMonth = Object.keys(dailyRecords).filter(d => 
+    const recordedDatesInMonth = Object.keys(dailyRecords).filter(d =>
       d.startsWith(selectedVerdictMonth) && dailyRecords[d] && Object.keys(dailyRecords[d]).length > 0
     );
     const monthDates = recordedDatesInMonth.sort();
     const map: Record<string, { autoStrikes: number; strikes: number }> = {};
 
     students.forEach(student => {
-      let violationDaysCount = 0;
+      let autoStrikes = 0;
       monthDates.forEach(d => {
-        const entry = (dailyRecords[d] && dailyRecords[d][student.id]) || getEntry(student.id, d);
-        if (!entry || entry.isAbsent) return;
-        if (!entry.sleptOnTime || !entry.morningProgramOnTime) {
-          violationDaysCount++;
-        }
+        const entry = (dailyRecords[d] && dailyRecords[d][student.id]) || createDefaultDailyRecordsForDate(d)[student.id];
+        autoStrikes += countEntryStrikes(entry);
       });
 
-      const autoStrikes = violationDaysCount;
       const manualDelta = student.manualStrikeDelta ?? 0;
       const strikes = Math.max(0, autoStrikes + manualDelta);
 
@@ -690,7 +689,8 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
       let classDays = 0;
 
       monthDates.forEach(date => {
-        const entry = (dailyRecords[date] && dailyRecords[date][student.id]) || getEntry(student.id, date);
+        const entry = (dailyRecords[date] && dailyRecords[date][student.id]) || createDefaultDailyRecordsForDate(date)[student.id];
+        if (!entry) return;
         if (entry.isAbsent) {
           absentDays++;
         } else {
@@ -845,11 +845,20 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
     try {
       const reporter = currentUserEmail || 'Incharge';
       const entries: DailyDisciplineEntry[] = students.map(s => getEntry(s.id));
+      const syncedStudents = students.map(s => {
+        const { strikes } = calculateDevoteeStrikes(s.id, dailyRecords, selectedVerdictMonth, s.manualStrikeDelta ?? 0);
+        return {
+          ...s,
+          monthlyStrikes: strikes,
+          status: resolveStrikeStatus(strikes)
+        };
+      });
+      setStudents(syncedStudents);
       await saveBulkDailyDisciplineEntriesToCloud(entries, reporter);
-      await saveDisciplineStudents(students);
+      await saveDisciplineStudents(syncedStudents);
       toast.success(isBn ? '✅ সকল রেকর্ড সফলভাবে ক্লাউডে সংরক্ষিত হয়েছে!' : 'All records saved to cloud!', { id: toastId });
       setLastCloudSyncTime(new Date());
-    } catch (e) {
+    } catch {
       toast.error(isBn ? 'সংরক্ষণ ব্যর্থ হয়েছে' : 'Save failed', { id: toastId });
     } finally {
       setIsCloudSyncing(false);
@@ -859,49 +868,58 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
   const voiceStudents = students.filter(s => s.group === 'VOICE');
   const lotusStudents = students.filter(s => s.group === 'LOTUS');
 
-  const metaDateLabel = `${selectedDate.getDate()} ${selectedDate.toLocaleString('en-US', { month: 'short' })}, ${selectedDate.getFullYear()}`;
-  const metaDayLabel = selectedDate.toLocaleString('en-US', { weekday: 'long' });
+  const metaDateLabel = `${selectedDate.getDate()} ${selectedDate.toLocaleString('en-US', { month: 'long' })}, ${selectedDate.getFullYear()}`;
+  const metaDayLabel = selectedDate.toLocaleString(isBn ? 'bn-BD' : 'en-US', { weekday: 'long' });
   const activeRepTime = auditMode === 'NIGHT' ? nightReportingTime : morningReportingTime;
 
   const renderSangaDevoteeGroup = (
     groupTitle: string,
+    groupKey: GroupType,
     list: StudentDisciplineRecord[],
     observedTime: string,
-    obsKey: 'night_voice' | 'night_lotus' | 'morning_voice' | 'morning_lotus',
-    curfewHint: string
+    obsKey: 'night_voice' | 'night_lotus' | 'morning_voice' | 'morning_lotus'
   ) => (
-    <section className="space-y-2.5">
-      {/* Section Header styled faithfully after sanga.html (.section-header + .obs-touch-badge) */}
-      <div className="flex items-center justify-between gap-2 pb-1.5 border-b-2 border-[#25d366]">
-        <div className="flex items-baseline gap-2 min-w-0">
-          <h3 className="text-[15px] font-bold text-[#075e54] dark:text-[#25d366] tracking-tight truncate">
+    <section>
+      {/* Exact sanga.html .section-header */}
+      <div className="flex items-center justify-between gap-1.5 mt-3.5 mb-2 pb-[5px] border-b-2 border-[#25d366]">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="font-bold text-[14px] text-[#075e54] dark:text-[#25d366] truncate">
             {groupTitle}
-          </h3>
-          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 shrink-0">
-            {list.length} {isBn ? 'জন' : 'devotees'} • {curfewHint}
           </span>
+          <button
+            type="button"
+            onClick={() => {
+              setManageGroupTarget(groupKey);
+              triggerHaptic('light');
+            }}
+            className="bg-[#f8fafc] dark:bg-slate-800 text-[#334155] dark:text-slate-200 border border-[#cbd5e1] dark:border-slate-700 rounded-[6px] text-[11px] font-semibold px-2 py-[2px] cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition shrink-0"
+          >
+            {isBn ? 'পরিচালনা' : 'Manage'}
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() =>
-            openSangaTimePicker(
-              obsKey,
-              isBn ? `${groupTitle} পর্যবেক্ষণ সময়` : `${groupTitle} Observed Time`,
-              observedTime
-            )
-          }
-          className="px-2.5 py-1 rounded-lg bg-[#e8f5e9] dark:bg-emerald-950/60 hover:bg-[#d7eedb] dark:hover:bg-emerald-900/60 border border-[#c8e6c9] dark:border-emerald-800/70 text-[#075e54] dark:text-[#25d366] text-xs font-semibold transition cursor-pointer shrink-0 flex items-center gap-1"
-          title={isBn ? 'সময় পরিবর্তন করতে ট্যাপ করুন' : 'Tap to change observed time'}
-        >
+        <div className="flex items-center gap-1.5 text-[11.5px] text-[#64748b] dark:text-slate-400 shrink-0">
           <span>Observed:</span>
-          <span className="font-bold">{observedTime}</span>
-        </button>
+          <button
+            type="button"
+            onClick={() =>
+              openSangaTimePicker(
+                obsKey,
+                isBn ? `${groupTitle} পর্যবেক্ষণ সময়` : `${groupTitle} Observed Time`,
+                observedTime
+              )
+            }
+            className="bg-white dark:bg-slate-900 border border-[#cbd5e1] dark:border-slate-700 rounded-[6px] px-2 py-[3px] text-[12px] font-semibold text-[#0f172a] dark:text-slate-100 cursor-pointer shadow-[0_1px_3px_rgba(0,0,0,0.05)] hover:border-[#25d366] transition"
+            title={isBn ? 'সময় পরিবর্তন করতে ট্যাপ করুন' : 'Tap to change observed time'}
+          >
+            {observedTime}
+          </button>
+        </div>
       </div>
 
-      {/* Compact sanga.html Devotee Cards */}
-      <div className="space-y-2">
-        {list.map((student, idx) => {
+      {/* Exact sanga.html .devotee-card list */}
+      <div>
+        {list.map((student) => {
           const entry = getEntry(student.id);
           const strikes = devoteeStrikesMap[student.id]?.strikes ?? student.monthlyStrikes;
           const isNight = auditMode === 'NIGHT';
@@ -910,177 +928,86 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
           const lateMinutes = isNight ? entry.bedLateMinutes : entry.mpLateMinutes;
           const lateReasons = isNight ? NIGHT_LATE_REASONS : MORNING_LATE_REASONS;
 
+          const statusLabel = entry.isAbsent
+            ? (isBn && !isNight ? 'ছুটি.' : 'Absent.')
+            : isOnTime
+              ? (isNight ? 'In bed.' : (isBn ? 'অন-টাইম.' : 'On Time.'))
+              : (isNight ? 'Not In bed.' : (isBn ? 'দেরি.' : 'Late.'));
+
+          const slotStyle = entry.isAbsent
+            ? 'bg-sky-500/12 border-sky-500 text-sky-900 dark:text-sky-300'
+            : isOnTime
+              ? 'bg-[#25d366]/12 border-[#25d366] text-[#0f172a] dark:text-[#25d366]'
+              : 'bg-rose-500/12 border-rose-500 text-rose-800 dark:text-rose-300';
+
           return (
             <div
               key={student.id}
-              className="rounded-[10px] border border-[#e0e0e0] dark:border-slate-700/80 bg-[#fafafa] dark:bg-slate-800/40 p-2.5 sm:p-3 transition-colors space-y-2"
+              className="bg-white dark:bg-slate-900 border border-[#e2e8f0] dark:border-slate-700/80 rounded-[8px] px-2.5 py-[4px] mb-[5px]"
             >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                {/* Devotee Name & Subtle Meta */}
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-5 h-5 rounded-full bg-[#075e54]/10 dark:bg-[#25d366]/15 text-[#075e54] dark:text-[#25d366] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                    {idx + 1}
+              <div className="flex items-center justify-between gap-2 min-h-[36px]">
+                {/* Left: bullet + devotee name + uncapped strike pill */}
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  <span className="text-[13px] font-semibold text-[#1e293b] dark:text-slate-100 truncate">
+                    • {cleanName(student.name)}
                   </span>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-[14px] sm:text-[15px] font-semibold text-slate-900 dark:text-slate-100 truncate">
-                        {student.name}
-                      </span>
-                      <span
-                        className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
-                          strikes === 0
-                            ? 'bg-emerald-50 dark:bg-emerald-950/50 text-[#075e54] dark:text-[#25d366]'
-                            : strikes <= 2
-                              ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
-                              : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
-                        }`}
-                      >
-                        {strikes} {isBn ? 'স্ট্রাইক' : strikes === 1 ? 'strike' : 'strikes'}
-                      </span>
-                      {canEditGroup && (
-                        <select
-                          value={student.group}
-                          onChange={(e) => {
-                            handleUpdateDevoteeGroup(student.id, e.target.value as GroupType);
-                            triggerHaptic('medium');
-                          }}
-                          className="text-[10px] font-semibold px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 cursor-pointer focus:outline-none"
-                          title="Change Group"
-                        >
-                          <option value="VOICE">VOICE</option>
-                          <option value="LOTUS">LOTUS</option>
-                        </select>
-                      )}
-                    </div>
-                  </div>
+                  {strikes > 0 && (
+                    <span
+                      title={`${strikes} strikes this month`}
+                      className={`text-[10px] font-bold px-1.5 py-[1px] rounded-full shrink-0 ${
+                        strikes <= 2
+                          ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60'
+                          : 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60'
+                      }`}
+                    >
+                      {strikes}
+                    </span>
+                  )}
                 </div>
 
-                {/* Sanga 3-State Highlighted Selector Slot (.wheel-slot-highlight vibe) */}
-                <div className="grid grid-cols-3 bg-white dark:bg-slate-900 border border-[#d8dfe5] dark:border-slate-700 rounded-lg p-0.5 gap-0.5 shrink-0 w-full sm:w-auto sm:min-w-[235px]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isNight) {
-                        updateEntry(student.id, { sleptOnTime: true, isAbsent: false, bedLateMinutes: 0 });
-                      } else {
-                        updateEntry(student.id, { morningProgramOnTime: true, isAbsent: false, mpLateMinutes: 0 });
-                      }
-                      triggerHaptic('light');
-                    }}
-                    className={`px-2 py-1.5 rounded-[6px] text-[12px] transition text-center cursor-pointer truncate ${
-                      isOnTime
-                        ? 'bg-[#25d366]/15 dark:bg-[#25d366]/20 border border-[#25d366] text-[#075e54] dark:text-[#25d366] font-bold shadow-[inset_0_0_0_1px_rgba(37,211,102,0.18)]'
-                        : 'border border-transparent text-slate-500 dark:text-slate-400 font-medium hover:text-slate-800 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    {isNight ? 'In bed' : (isBn ? 'অন-টাইম' : 'On Time')}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isNight) {
-                        updateEntry(student.id, { isAbsent: true, sleptOnTime: true, absenceReason: entry.absenceReason || 'Home Leave' });
-                      } else {
-                        updateEntry(student.id, { isAbsent: true, absenceReason: entry.absenceReason || 'Home Leave' });
-                      }
-                      triggerHaptic('light');
-                    }}
-                    className={`px-2 py-1.5 rounded-[6px] text-[12px] transition text-center cursor-pointer truncate ${
-                      entry.isAbsent
-                        ? 'bg-sky-500/15 border border-sky-500/70 text-sky-800 dark:text-sky-300 font-bold'
-                        : 'border border-transparent text-slate-500 dark:text-slate-400 font-medium hover:text-slate-800 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    {isNight ? 'Absent' : (isBn ? 'ছুটি' : 'Absent')}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isNight) {
-                        updateEntry(student.id, { sleptOnTime: false, isAbsent: false, bedLateMinutes: entry.bedLateMinutes || 15, reason: entry.reason || NIGHT_LATE_REASONS[0] });
-                      } else {
-                        updateEntry(student.id, { morningProgramOnTime: false, isAbsent: false, mpLateMinutes: entry.mpLateMinutes || 15 });
-                      }
-                      triggerHaptic('warning');
-                    }}
-                    className={`px-2 py-1.5 rounded-[6px] text-[12px] transition text-center cursor-pointer truncate ${
-                      isLate
-                        ? 'bg-rose-500/12 border border-rose-500/70 text-rose-700 dark:text-rose-300 font-bold'
-                        : 'border border-transparent text-slate-500 dark:text-slate-400 font-medium hover:text-slate-800 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    {isNight ? 'Not In bed' : (isBn ? 'দেরি' : 'Late')}
-                    {isLate && lateMinutes ? (
-                      <span className="ml-1 text-[10px] font-mono opacity-80">+{lateMinutes}m</span>
-                    ) : null}
-                  </button>
-                </div>
+                {/* Right: exact sanga.html 120px status slot pill */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveStatusStudentId(student.id);
+                    triggerHaptic('light');
+                  }}
+                  className={`w-[120px] h-[28px] rounded-[6px] border-[1.5px] flex items-center justify-center gap-1 text-[11.5px] font-bold cursor-pointer shrink-0 transition hover:brightness-95 ${slotStyle}`}
+                  title={isBn ? 'স্ট্যাটাস ও বিস্তারিত পরিবর্তন করুন' : 'Tap to update status & details'}
+                >
+                  <span className="truncate">{statusLabel}</span>
+                  {isLate && lateMinutes ? (
+                    <span className="text-[10px] font-mono opacity-80">+{lateMinutes}m</span>
+                  ) : null}
+                </button>
               </div>
 
-              {/* Clean Morning Sadhana Inline Checkboxes (matching sanga emerald palette) */}
-              {!isNight && !entry.isAbsent && (
-                <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-700/60 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                  <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider shrink-0 mr-0.5">
-                    {isBn ? 'সাধনা:' : 'Sadhana:'}
-                  </span>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      updateEntry(student.id, { mangalaratiAttended: !entry.mangalaratiAttended });
-                      triggerHaptic('light');
-                    }}
-                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border transition flex items-center gap-1 shrink-0 cursor-pointer ${
-                      entry.mangalaratiAttended
-                        ? 'bg-[#25d366]/12 border-[#25d366]/50 text-[#075e54] dark:text-[#25d366]'
-                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 line-through'
-                    }`}
-                  >
-                    <span>{isBn ? 'মঙ্গল আরতি' : 'Mangalarati'}</span>
-                    {entry.mangalaratiAttended && <Check size={11} className="stroke-[2.5]" />}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      updateEntry(student.id, { morningClassAttended: !entry.morningClassAttended });
-                      triggerHaptic('light');
-                    }}
-                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border transition flex items-center gap-1 shrink-0 cursor-pointer ${
-                      entry.morningClassAttended
-                        ? 'bg-[#25d366]/12 border-[#25d366]/50 text-[#075e54] dark:text-[#25d366]'
-                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 line-through'
-                    }`}
-                  >
-                    <span>{isBn ? 'ভাগবত ক্লাস' : 'SB Class'}</span>
-                    {entry.morningClassAttended && <Check size={11} className="stroke-[2.5]" />}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      updateEntry(student.id, { wokeUpOnTime: !entry.wokeUpOnTime });
-                      triggerHaptic('light');
-                    }}
-                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border transition flex items-center gap-1 shrink-0 cursor-pointer ${
-                      entry.wokeUpOnTime
-                        ? 'bg-[#25d366]/12 border-[#25d366]/50 text-[#075e54] dark:text-[#25d366]'
-                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-400 line-through'
-                    }`}
-                  >
-                    <span>{isBn ? 'জাগরণ ৪টা' : 'Wake 4 AM'}</span>
-                    {entry.wokeUpOnTime && <Check size={11} className="stroke-[2.5]" />}
-                  </button>
+              {/* Subtle Morning Sadhana tag strip ONLY if any check was toggled off (keeps On-Time rows 36px clean) */}
+              {!isNight && !entry.isAbsent && (!entry.mangalaratiAttended || !entry.morningClassAttended || !entry.wokeUpOnTime) && (
+                <div className="pb-1 pt-0.5 flex items-center gap-1.5 flex-wrap text-[10px] text-slate-500">
+                  {!entry.mangalaratiAttended && (
+                    <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                      {isBn ? 'মঙ্গল আরতি নেই' : 'No Mangalarati'}
+                    </span>
+                  )}
+                  {!entry.morningClassAttended && (
+                    <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                      {isBn ? 'ভাগবত ক্লাস নেই' : 'No SB Class'}
+                    </span>
+                  )}
+                  {!entry.wokeUpOnTime && (
+                    <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                      {isBn ? '৪টায় জাগরণ হয়নি' : 'Late Wake'}
+                    </span>
+                  )}
                 </div>
               )}
 
-              {/* Smooth Reason Box (.reason-box.open) when Late / Not In bed */}
+              {/* Smooth sanga.html .reason-box when Late / Not In bed */}
               {isLate && (
-                <div className="pt-2 border-t border-rose-200/70 dark:border-rose-900/40 flex flex-col sm:flex-row sm:items-center gap-1.5">
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <Clock size={12} className="text-rose-500 shrink-0" />
+                <div className="mt-1 pt-1.5 pb-1 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center gap-1.5">
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Clock size={11} className="text-rose-500 shrink-0" />
                     <input
                       type="number"
                       min="1"
@@ -1093,10 +1020,8 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
                         const cleaned = isNaN(val as number) ? undefined : val;
                         updateEntry(student.id, isNight ? { bedLateMinutes: cleaned } : { mpLateMinutes: cleaned });
                       }}
-                      className="w-12 px-1.5 py-1 text-center font-semibold text-xs rounded-md bg-white dark:bg-slate-900 border border-[#cfd8dc] dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#075e54]"
+                      className="w-11 px-1 py-0.5 text-center font-semibold text-[11px] rounded bg-[#f8fafc] dark:bg-slate-800 border border-[#cbd5e1] dark:border-slate-700 text-[#0f172a] dark:text-slate-100 focus:outline-none focus:border-[#075e54]"
                     />
-                    <span className="text-[11px] text-slate-500">m</span>
-
                     <select
                       value={lateMinutes ?? ''}
                       onChange={(e) => {
@@ -1104,19 +1029,12 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
                         updateEntry(student.id, isNight ? { bedLateMinutes: val } : { mpLateMinutes: val });
                         triggerHaptic('light');
                       }}
-                      className="px-1.5 py-1 text-xs rounded-md bg-white dark:bg-slate-900 border border-[#cfd8dc] dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer focus:outline-none focus:border-[#075e54]"
+                      className="px-1.5 py-0.5 text-[11px] rounded bg-[#f8fafc] dark:bg-slate-800 border border-[#cbd5e1] dark:border-slate-700 text-[#334155] dark:text-slate-200 cursor-pointer focus:outline-none"
                     >
-                      <option value="">+min</option>
-                      <option value="5">+5m</option>
-                      <option value="10">+10m</option>
-                      <option value="15">+15m</option>
-                      <option value="20">+20m</option>
-                      <option value="25">+25m</option>
-                      <option value="30">+30m</option>
-                      <option value="45">+45m</option>
-                      <option value="60">+60m</option>
-                      <option value="90">+90m</option>
-                      <option value="120">+120m</option>
+                      <option value="">+m</option>
+                      {[5, 10, 15, 20, 25, 30, 45, 60, 90, 120].map(m => (
+                        <option key={m} value={m}>+{m}m</option>
+                      ))}
                     </select>
                   </div>
 
@@ -1128,7 +1046,7 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
                         triggerHaptic('light');
                       }
                     }}
-                    className="px-2 py-1 text-xs rounded-md bg-white dark:bg-slate-900 border border-[#cfd8dc] dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer focus:outline-none focus:border-[#075e54] sm:max-w-[165px]"
+                    className="px-2 py-0.5 text-[11px] rounded bg-[#f8fafc] dark:bg-slate-800 border border-[#cbd5e1] dark:border-slate-700 text-[#334155] dark:text-slate-200 cursor-pointer focus:outline-none sm:max-w-[140px]"
                   >
                     <option value="">{isBn ? 'কারণ বাছুন' : 'Reason...'}</option>
                     {lateReasons.map(r => (
@@ -1139,16 +1057,16 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
                   <input
                     type="text"
                     value={entry.reason || ''}
-                    placeholder={isBn ? 'কারণ লিখুন...' : 'Reason for late / exception...'}
+                    placeholder={isBn ? 'কারণ লিখুন...' : 'Reason...'}
                     onChange={(e) => updateEntry(student.id, { reason: e.target.value })}
-                    className="flex-1 px-2.5 py-1 rounded-md bg-white dark:bg-slate-900 border border-[#cfd8dc] dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#075e54]"
+                    className="flex-1 px-2 py-0.5 rounded bg-[#f8fafc] dark:bg-slate-800 border border-[#cbd5e1] dark:border-slate-700 text-[11.5px] text-[#0f172a] dark:text-slate-100 focus:outline-none focus:border-[#075e54]"
                   />
                 </div>
               )}
 
-              {/* Smooth Reason Box when Absent */}
+              {/* Smooth sanga.html .reason-box when Absent */}
               {entry.isAbsent && (
-                <div className="pt-2 border-t border-sky-200/70 dark:border-sky-900/40 flex flex-col sm:flex-row sm:items-center gap-1.5">
+                <div className="mt-1 pt-1.5 pb-1 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center gap-1.5">
                   <select
                     value={ABSENCE_REASONS_LIST.includes(entry.absenceReason || '') ? (entry.absenceReason || '') : ''}
                     onChange={(e) => {
@@ -1157,7 +1075,7 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
                         triggerHaptic('light');
                       }
                     }}
-                    className="px-2 py-1 text-xs rounded-md bg-white dark:bg-slate-900 border border-[#cfd8dc] dark:border-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer focus:outline-none focus:border-[#075e54] sm:max-w-[180px]"
+                    className="px-2 py-0.5 text-[11px] rounded bg-[#f8fafc] dark:bg-slate-800 border border-[#cbd5e1] dark:border-slate-700 text-[#334155] dark:text-slate-200 cursor-pointer focus:outline-none sm:max-w-[165px]"
                   >
                     <option value="">{isBn ? 'ছুটির কারণ বাছুন' : 'Leave Reason...'}</option>
                     {ABSENCE_REASONS_LIST.map(r => (
@@ -1167,9 +1085,9 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
                   <input
                     type="text"
                     value={entry.absenceReason || ''}
-                    placeholder={isBn ? 'অনুপস্থিতির কারণ (ঐচ্ছিক)...' : 'Reason for absence (optional)...'}
+                    placeholder={isBn ? 'অনুপস্থিতির কারণ...' : 'Reason for absence...'}
                     onChange={(e) => updateEntry(student.id, { absenceReason: e.target.value })}
-                    className="flex-1 px-2.5 py-1 rounded-md bg-white dark:bg-slate-900 border border-[#cfd8dc] dark:border-slate-700 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-[#075e54]"
+                    className="flex-1 px-2 py-0.5 rounded bg-[#f8fafc] dark:bg-slate-800 border border-[#cbd5e1] dark:border-slate-700 text-[11.5px] text-[#0f172a] dark:text-slate-100 focus:outline-none focus:border-[#075e54]"
                   />
                 </div>
               )}
@@ -1181,94 +1099,97 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
   );
 
   return (
-    <div className={embedded ? 'w-full' : 'min-h-screen bg-[#eef2f5] dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-4 sm:py-6 px-3 sm:px-5'}>
-      <div className="max-w-[680px] mx-auto">
+    <div className={embedded ? 'w-full' : 'min-h-screen bg-[#f0f2f5] dark:bg-slate-950 text-[#1e293b] dark:text-slate-100 py-3 px-2.5 sm:px-4'}>
+      <div className="max-w-[580px] mx-auto">
 
-        {/* ===================== SANGA UNIFIED CONTAINER ===================== */}
-        <div className="bg-white dark:bg-slate-900 rounded-[14px] border border-slate-200/90 dark:border-slate-800 shadow-[0_8px_24px_rgba(0,0,0,0.06)] p-4 sm:p-5 space-y-4">
+        {/* ===================== EXACT SANGA.HTML .app-container ===================== */}
+        <div className="bg-white dark:bg-slate-900 rounded-[12px] shadow-[0_4px_18px_rgba(0,0,0,0.06)] border border-slate-200/70 dark:border-slate-800 p-[14px]">
 
-          {/* Top Bar: Sanga Emerald Title + Utility Icons */}
-          <div className="flex items-center justify-between gap-2 pb-1">
-            <div className="flex items-center gap-2 min-w-0">
+          {/* .app-header */}
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-1.5 min-w-0">
               {!embedded && (
                 <Link
                   to="/"
-                  className="p-1.5 rounded-lg bg-[#f4f6f8] dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[#075e54] dark:text-[#25d366] transition shrink-0"
+                  className="p-1 rounded-md bg-[#f8fafc] dark:bg-slate-800 border border-[#cbd5e1] dark:border-slate-700 text-[#075e54] dark:text-[#25d366] hover:bg-slate-100 transition shrink-0"
                   title="Back to Hub Home"
                 >
-                  <ChevronLeft size={16} />
+                  <ChevronLeft size={15} />
                 </Link>
               )}
-              <h2 className="text-[18px] sm:text-[20px] font-bold text-[#075e54] dark:text-[#25d366] tracking-tight truncate">
-                {auditMode === 'NIGHT'
-                  ? (isBn ? 'নৈশ স্ট্যাটাস রিপোর্ট' : 'Night Status Report')
-                  : (isBn ? 'মর্নিং প্রোগ্রাম রিপোর্ট' : 'Morning Program Report')}
+              <h2 className="text-[18px] font-bold text-[#075e54] dark:text-[#25d366] tracking-tight truncate">
+                {auditMode === 'NIGHT' ? 'Night Status Report' : 'Morning Program Report'}
               </h2>
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => setIsHistoryModalOpen(true)}
-                className="px-2 py-1.5 rounded-lg bg-[#f4f6f8] hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
-                title={isBn ? 'অডিট হিস্ট্রি' : 'Audit History'}
+                onClick={handlePreviewReport}
+                className="p-1.5 rounded-full bg-[#f8fafc] dark:bg-slate-800 border border-[#cbd5e1] dark:border-slate-700 text-[#334155] dark:text-slate-300 hover:border-[#25d366] transition cursor-pointer"
+                title={isBn ? 'রিপোর্ট প্রিভিউ' : 'Preview Report'}
               >
-                <History size={13} className="text-[#075e54] dark:text-[#25d366]" />
-                <span className="hidden sm:inline">{isBn ? 'হিস্ট্রি' : 'History'}</span>
+                <Eye size={12} />
               </button>
 
               <button
                 type="button"
-                onClick={() => setIsMonthlyModalOpen(true)}
-                className="px-2 py-1.5 rounded-lg bg-[#e8f5e9] hover:bg-[#d7eedb] dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-[#075e54] dark:text-[#25d366] border border-[#c8e6c9] dark:border-emerald-800/60 text-xs font-semibold transition flex items-center gap-1 cursor-pointer"
-                title={isBn ? 'মাসিক রিপোর্ট শিট' : 'Monthly Report Sheet'}
+                onClick={() => setIsHistoryModalOpen(true)}
+                className="p-1.5 rounded-full bg-[#f8fafc] dark:bg-slate-800 border border-[#cbd5e1] dark:border-slate-700 text-[#334155] dark:text-slate-300 hover:border-[#25d366] transition cursor-pointer"
+                title={isBn ? 'অডিট হিস্ট্রি' : 'Audit History'}
               >
-                <Award size={13} />
-                <span className="hidden sm:inline">{isBn ? 'মাসিক শিট' : 'Sheet'}</span>
+                <History size={12} />
               </button>
 
               {user ? (
                 <button
                   type="button"
                   onClick={() => setIsAuthModalOpen(true)}
-                  className="px-2 py-1.5 rounded-lg bg-[#f4f6f8] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[#075e54] dark:text-[#25d366] text-xs font-semibold flex items-center gap-1 transition cursor-pointer max-w-[110px] truncate"
+                  className="p-1.5 rounded-full bg-[#f8fafc] dark:bg-slate-800 border border-[#cbd5e1] dark:border-slate-700 text-[#075e54] dark:text-[#25d366] transition cursor-pointer"
                   title={currentUserEmail || 'Logged In'}
                 >
-                  <UserCheck size={13} className="shrink-0" />
-                  <span className="truncate">{effectiveAuditorRole === 'ADMIN' ? 'Admin' : (currentUserEmail ? currentUserEmail.split('@')[0] : 'Incharge')}</span>
+                  <UserCheck size={12} />
                 </button>
               ) : (
                 <Link
                   to="/login"
-                  className="px-2.5 py-1.5 rounded-lg bg-[#075e54] hover:bg-[#054a42] text-white text-xs font-semibold flex items-center gap-1 transition cursor-pointer shrink-0"
+                  className="p-1.5 rounded-full bg-[#f8fafc] dark:bg-slate-800 border border-[#cbd5e1] dark:border-slate-700 text-[#075e54] dark:text-[#25d366] transition"
+                  title={isBn ? 'লগইন' : 'Login'}
                 >
                   <Key size={12} />
-                  <span>{isBn ? 'লগইন' : 'Login'}</span>
                 </Link>
               )}
 
-              <span
-                title={lastCloudSyncTime ? `Synced: ${lastCloudSyncTime.toLocaleTimeString()}` : 'Supabase Cloud Connected'}
-                className="w-2 h-2 rounded-full bg-[#25d366] shrink-0"
-              />
+              <button
+                type="button"
+                onClick={() => {
+                  toggleLanguage();
+                  triggerHaptic('light');
+                }}
+                className="bg-[#f8fafc] dark:bg-slate-800 border border-[#cbd5e1] dark:border-slate-700 rounded-[20px] px-2.5 py-[3px] text-[11.5px] font-bold text-[#0f172a] dark:text-slate-100 cursor-pointer flex items-center gap-1 hover:border-[#25d366] transition"
+                title="Switch Language"
+              >
+                <Globe size={11} className="text-[#075e54] dark:text-[#25d366]" />
+                <span>{isBn ? 'English' : 'বাংলা'}</span>
+              </button>
             </div>
           </div>
 
-          {/* Unified Sanga Segmented Switcher: Morning Report & Night Report */}
-          <div className="grid grid-cols-2 gap-1 p-1 bg-[#f4f6f8] dark:bg-slate-800/90 rounded-[10px] border border-[#e0e6eb] dark:border-slate-700">
+          {/* Compact Morning / Night Report Mode Selector */}
+          <div className="grid grid-cols-2 gap-1 p-1 bg-[#f8fafc] dark:bg-slate-800/80 rounded-[8px] border border-[#cbd5e1] dark:border-slate-700 mb-3">
             <button
               type="button"
               onClick={() => {
                 setAuditMode('MORNING');
                 triggerHaptic('light');
               }}
-              className={`py-2 px-3 rounded-[8px] font-bold text-xs sm:text-[13px] transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+              className={`py-1.5 px-2.5 rounded-[6px] font-bold text-[12px] transition flex items-center justify-center gap-1.5 cursor-pointer ${
                 auditMode === 'MORNING'
-                  ? 'bg-[#075e54] text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-[#075e54] dark:hover:text-slate-200'
+                  ? 'bg-[#075e54] text-white'
+                  : 'text-[#475569] dark:text-slate-400 hover:text-[#075e54] dark:hover:text-slate-200'
               }`}
             >
-              <Sun size={14} className={auditMode === 'MORNING' ? 'text-[#25d366]' : 'text-slate-400'} />
+              <Sun size={13} className={auditMode === 'MORNING' ? 'text-[#25d366]' : 'text-slate-400'} />
               <span className="truncate">{isBn ? 'সকালের প্রোগ্রাম' : 'Morning Report'}</span>
             </button>
 
@@ -1278,78 +1199,81 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
                 setAuditMode('NIGHT');
                 triggerHaptic('light');
               }}
-              className={`py-2 px-3 rounded-[8px] font-bold text-xs sm:text-[13px] transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+              className={`py-1.5 px-2.5 rounded-[6px] font-bold text-[12px] transition flex items-center justify-center gap-1.5 cursor-pointer ${
                 auditMode === 'NIGHT'
-                  ? 'bg-[#075e54] text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-[#075e54] dark:hover:text-slate-200'
+                  ? 'bg-[#075e54] text-white'
+                  : 'text-[#475569] dark:text-slate-400 hover:text-[#075e54] dark:hover:text-slate-200'
               }`}
             >
-              <Moon size={14} className={auditMode === 'NIGHT' ? 'text-[#25d366]' : 'text-slate-400'} />
-              <span className="truncate">{isBn ? 'রাতের রিপোর্ট' : 'Night Report'}</span>
+              <Moon size={13} className={auditMode === 'NIGHT' ? 'text-[#25d366]' : 'text-slate-400'} />
+              <span className="truncate">{isBn ? 'নৈশ রিপোর্ট' : 'Night Report'}</span>
             </button>
           </div>
 
-          {/* Meta Panel (sanga.html .meta-panel: Auto Date & Time switch + Single-Line Meta) */}
-          <div className="bg-[#f9fafb] dark:bg-slate-800/50 border border-[#e0e0e0] dark:border-slate-700/80 rounded-[10px] px-3.5 py-2.5 space-y-2">
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#eeeeee] dark:border-slate-700/70">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  {isBn ? 'অটো তারিখ ও সময়' : 'Auto Date & Time'}
-                </span>
-                <div className="flex items-center gap-0.5 ml-1">
-                  <button
-                    type="button"
-                    onClick={() => changeDate(-1)}
-                    className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 transition cursor-pointer"
-                    title="Previous Day"
-                  >
-                    <ChevronLeft size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => changeDate(1)}
-                    className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 transition cursor-pointer"
-                    title="Next Day"
-                  >
-                    <ChevronRight size={13} />
-                  </button>
-                  {!isToday && (
+          {/* Exact sanga.html .meta-panel */}
+          <div className="bg-[#f8fafc] dark:bg-slate-800/60 border border-[#cbd5e1] dark:border-slate-700 rounded-[8px] px-3 py-2 mb-3.5">
+            <div className="flex items-center justify-between gap-2 text-[11.5px] font-semibold text-[#475569] dark:text-slate-300 mb-1.5 pb-1 border-b border-dashed border-[#cbd5e1] dark:border-slate-700">
+              <div className="flex items-center gap-1.5">
+                <span>{isBn ? 'অটো তারিখ ও সময় মোড' : 'Auto Date & Time Mode'}</span>
+                {!isAutoDateTime && (
+                  <span className="inline-flex items-center gap-0.5 ml-1">
                     <button
                       type="button"
-                      onClick={() => setSelectedDate(new Date())}
-                      className="ml-1 px-1.5 py-0.5 rounded bg-[#075e54] text-white text-[10px] font-bold cursor-pointer"
+                      onClick={() => changeDate(-1)}
+                      className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 cursor-pointer"
+                      title="Previous Day"
                     >
-                      Today
+                      <ChevronLeft size={12} />
                     </button>
-                  )}
-                </div>
+                    <button
+                      type="button"
+                      onClick={() => changeDate(1)}
+                      className="p-0.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 cursor-pointer"
+                      title="Next Day"
+                    >
+                      <ChevronRight size={12} />
+                    </button>
+                  </span>
+                )}
+                {!isToday && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDate(new Date())}
+                    className="px-1.5 py-[1px] rounded bg-[#075e54] text-white text-[10px] font-bold cursor-pointer"
+                  >
+                    Today
+                  </button>
+                )}
               </div>
 
-              {/* iOS-style switch track from sanga.html */}
               <button
                 type="button"
                 role="switch"
                 aria-checked={isAutoDateTime}
                 onClick={toggleAutoDateTime}
-                className={`relative w-[42px] h-[24px] rounded-full transition-colors cursor-pointer shrink-0 ${
-                  isAutoDateTime ? 'bg-[#25d366]' : 'bg-[#cccccc] dark:bg-slate-600'
-                }`}
+                className="flex items-center gap-1.5 cursor-pointer shrink-0"
                 title="Toggle Auto Date & Time"
               >
-                <span
-                  className={`absolute top-[3px] left-[3px] w-[18px] h-[18px] rounded-full bg-white shadow-xs transition-transform ${
-                    isAutoDateTime ? 'translate-x-[18px]' : 'translate-x-0'
+                <span>{isAutoDateTime ? (isBn ? 'চালু (Auto)' : 'Auto') : (isBn ? 'বন্ধ (Manual)' : 'Manual')}</span>
+                <div
+                  className={`w-[32px] h-[17px] rounded-[10px] relative transition-colors ${
+                    isAutoDateTime ? 'bg-[#25d366]' : 'bg-[#cbd5e1] dark:bg-slate-600'
                   }`}
-                />
+                >
+                  <div
+                    className={`w-[13px] h-[13px] rounded-full bg-white absolute top-[2px] left-[2px] transition-transform ${
+                      isAutoDateTime ? 'translate-x-[15px]' : 'translate-x-0'
+                    }`}
+                  />
+                </div>
               </button>
             </div>
 
-            {/* Single-line meta row: Date | Day | Time */}
-            <div className="flex items-center justify-between gap-2 text-[12px] sm:text-[13px] overflow-x-auto no-scrollbar whitespace-nowrap">
+            <div className="flex items-center justify-around gap-1.5 text-[12px] text-[#334155] dark:text-slate-300 overflow-x-auto no-scrollbar whitespace-nowrap">
               <label className="inline-flex items-center gap-1 cursor-pointer select-none">
-                <Calendar size={12} className="text-[#075e54] dark:text-[#25d366] shrink-0" />
-                <span className="text-slate-500 dark:text-slate-400">Date:</span>
-                <span className="font-bold text-[#075e54] dark:text-[#25d366] underline decoration-dotted underline-offset-2">
+                <Calendar size={11} className="text-[#075e54] dark:text-[#25d366] shrink-0" />
+                <span>{isBn ? 'তারিখ:' : 'Date:'}</span>
+                <span className="font-bold text-[#0f172a] dark:text-slate-100 px-1.5 py-[2px] rounded-[5px] bg-white dark:bg-slate-900 border border-[#cbd5e1] dark:border-slate-700 shadow-[0_1px_2px_rgba(0,0,0,0.05)]">
                   {metaDateLabel}
                 </span>
                 <input
@@ -1360,14 +1284,16 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
                 />
               </label>
 
-              <span className="text-slate-300 dark:text-slate-600">|</span>
+              <span className="text-[#cbd5e1] dark:text-slate-600 font-bold">|</span>
 
               <div className="inline-flex items-center gap-1">
-                <span className="text-slate-500 dark:text-slate-400">Day:</span>
-                <span className="font-bold text-[#075e54] dark:text-[#25d366]">{metaDayLabel}</span>
+                <span>{isBn ? 'বার:' : 'Day:'}</span>
+                <span className="font-bold text-[#0f172a] dark:text-slate-100 px-1.5 py-[2px] rounded-[5px] bg-white dark:bg-slate-900 border border-transparent">
+                  {metaDayLabel}
+                </span>
               </div>
 
-              <span className="text-slate-300 dark:text-slate-600">|</span>
+              <span className="text-[#cbd5e1] dark:text-slate-600 font-bold">|</span>
 
               <button
                 type="button"
@@ -1378,117 +1304,84 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
                     activeRepTime
                   )
                 }
-                className="inline-flex items-center gap-1 cursor-pointer hover:opacity-80"
-                title="Tap to change reporting time"
+                className="inline-flex items-center gap-1 cursor-pointer"
+                title={isBn ? 'রিপোর্টিং সময় পরিবর্তন করুন' : 'Change Reporting Time'}
               >
-                <span className="text-slate-500 dark:text-slate-400">Time:</span>
-                <span className="font-bold text-[#075e54] dark:text-[#25d366] underline decoration-dotted underline-offset-2">
+                <span>{isBn ? 'সময়:' : 'Time:'}</span>
+                <span className="font-bold text-[#0f172a] dark:text-slate-100 px-1.5 py-[2px] rounded-[5px] bg-white dark:bg-slate-900 border border-[#cbd5e1] dark:border-slate-700 shadow-[0_1px_2px_rgba(0,0,0,0.05)]">
                   {activeRepTime}
                 </span>
               </button>
             </div>
           </div>
 
-          {/* ===================== VOICE & LOTUS GROUPS (UNIFIED FOR NIGHT & MORNING) ===================== */}
-          <div className="space-y-5 pt-1">
+          {/* ===================== VOICE & LOTUS GROUPS (SANGA.HTML LAYOUT FOR BOTH NIGHT & MORNING) ===================== */}
+          <div>
             {auditMode === 'NIGHT' ? (
               <>
-                {renderSangaDevoteeGroup(
-                  'Voice Devotees',
-                  voiceStudents,
-                  nightVoiceObserved,
-                  'night_voice',
-                  isBn ? 'শয়ন ১০:০০ PM' : 'Curfew 10:00 PM'
-                )}
-                {renderSangaDevoteeGroup(
-                  'Lotus Devotees',
-                  lotusStudents,
-                  nightLotusObserved,
-                  'night_lotus',
-                  isBn ? 'শয়ন ১১:০০ PM' : 'Curfew 11:00 PM'
-                )}
+                {renderSangaDevoteeGroup('Voice Devotees', 'VOICE', voiceStudents, nightVoiceObserved, 'night_voice')}
+                {renderSangaDevoteeGroup('Lotus Devotees', 'LOTUS', lotusStudents, nightLotusObserved, 'night_lotus')}
               </>
             ) : (
               <>
-                {renderSangaDevoteeGroup(
-                  'Voice Devotees',
-                  voiceStudents,
-                  morningVoiceObserved,
-                  'morning_voice',
-                  isBn ? 'MP ≤ ৪:৩০ AM' : 'MP ≤ 04:30 AM'
-                )}
-                {renderSangaDevoteeGroup(
-                  'Lotus Devotees',
-                  lotusStudents,
-                  morningLotusObserved,
-                  'morning_lotus',
-                  isBn ? 'MP ≤ ৫:০০ AM' : 'MP ≤ 05:00 AM'
-                )}
+                {renderSangaDevoteeGroup('Voice Devotees', 'VOICE', voiceStudents, morningVoiceObserved, 'morning_voice')}
+                {renderSangaDevoteeGroup('Lotus Devotees', 'LOTUS', lotusStudents, morningLotusObserved, 'morning_lotus')}
               </>
             )}
           </div>
 
-          {/* ===================== SUBMIT + SKETCH ACTION BAR + SHEET BUTTON (sanga.html) ===================== */}
-          <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+          {/* ===================== EXACT SANGA.HTML BOTTOM STACK ===================== */}
+          <button
+            type="button"
+            onClick={handleSaveAll}
+            disabled={isCloudSyncing}
+            className="w-full mt-3.5 bg-[#0f172a] hover:bg-[#1e293b] active:bg-[#334155] dark:bg-[#075e54] dark:hover:bg-[#054a42] text-white rounded-[8px] py-[10px] text-[13.5px] font-bold flex items-center justify-center gap-2 cursor-pointer transition disabled:opacity-60"
+          >
+            {isCloudSyncing && <RefreshCw size={14} className="animate-spin" />}
+            <span>Submit</span>
+          </button>
+
+          {/* Exact sanga.html asymmetric 3-button .sketch-action-bar [3fr WhatsApp | 1fr Share | 1fr Copy] */}
+          <div className="flex items-center gap-[8px] mt-[10px]">
             <button
               type="button"
-              onClick={handleSaveAll}
-              disabled={isCloudSyncing}
-              className="w-full py-3 rounded-[10px] bg-slate-800 hover:bg-slate-900 dark:bg-[#075e54] dark:hover:bg-[#054a42] text-white font-bold text-[15px] transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              onClick={handleSendWhatsApp}
+              title="WhatsApp"
+              className="flex-[3] h-[38px] bg-white dark:bg-slate-900 border-[1.5px] border-[#94a3b8] dark:border-slate-600 rounded-[8px] flex items-center justify-center text-[#1e293b] dark:text-slate-100 hover:bg-[#f1f5f9] dark:hover:bg-slate-800 active:scale-[0.98] transition cursor-pointer"
             >
-              <RefreshCw size={15} className={isCloudSyncing ? 'animate-spin' : ''} />
-              <span>{isBn ? 'রিপোর্ট সংরক্ষণ করুন (Submit)' : 'Submit & Sync Report'}</span>
+              <svg className="w-[19px] h-[19px] stroke-[#334155] dark:stroke-slate-200 fill-none" viewBox="0 0 24 24" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
+                <path d="M9.5 9a.5.5 0 0 0-.5.5v.5c0 2.5 2 4.5 4.5 4.5h.5a.5.5 0 0 0 .5-.5v-1a.5.5 0 0 0-.5-.5l-1-.2a.5.5 0 0 0-.5.2l-.3.4a3.6 3.6 0 0 1-1.6-1.6l.4-.3a.5.5 0 0 0 .2-.5l-.2-1a.5.5 0 0 0-.5-.5z" strokeWidth={1.5} />
+              </svg>
             </button>
 
-            {/* 4-button Sketch Action Bar styled after sanga.html (.sketch-action-bar) */}
-            <div className="grid grid-cols-4 gap-2">
-              <button
-                type="button"
-                onClick={handleSendWhatsApp}
-                className="flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-[10px] border-[1.5px] border-[#075e54] dark:border-[#25d366]/70 bg-white dark:bg-slate-900 hover:bg-[#e8f5e9] dark:hover:bg-emerald-950/50 text-[#075e54] dark:text-[#25d366] text-[12px] font-bold transition cursor-pointer"
-              >
-                <Send size={16} />
-                <span>WhatsApp</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleShareNative}
-                className="flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-[10px] border-[1.5px] border-[#075e54] dark:border-[#25d366]/70 bg-white dark:bg-slate-900 hover:bg-[#e8f5e9] dark:hover:bg-emerald-950/50 text-[#075e54] dark:text-[#25d366] text-[12px] font-bold transition cursor-pointer"
-              >
-                <Share2 size={16} />
-                <span>Share</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCopyReport}
-                className="flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-[10px] border-[1.5px] border-[#075e54] dark:border-[#25d366]/70 bg-white dark:bg-slate-900 hover:bg-[#e8f5e9] dark:hover:bg-emerald-950/50 text-[#075e54] dark:text-[#25d366] text-[12px] font-bold transition cursor-pointer"
-              >
-                {copiedJustNow ? <Check size={16} /> : <Copy size={16} />}
-                <span>{copiedJustNow ? 'Copied' : 'Copy'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handlePreviewReport}
-                className="flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-[10px] border-[1.5px] border-[#075e54] dark:border-[#25d366]/70 bg-white dark:bg-slate-900 hover:bg-[#e8f5e9] dark:hover:bg-emerald-950/50 text-[#075e54] dark:text-[#25d366] text-[12px] font-bold transition cursor-pointer"
-              >
-                <Eye size={16} />
-                <span>Preview</span>
-              </button>
-            </div>
-
-            {/* Bottom Sheet Toggle (.btn-sheet-toggle-bottom from sanga.html) */}
             <button
               type="button"
-              onClick={() => setIsMonthlyModalOpen(true)}
-              className="w-full py-2.5 rounded-[10px] border-2 border-[#075e54] dark:border-[#25d366]/75 bg-white dark:bg-slate-900 hover:bg-[#075e54]/5 text-[#075e54] dark:text-[#25d366] font-bold text-sm transition flex items-center justify-center gap-2 cursor-pointer"
+              onClick={handleShareNative}
+              title="Share"
+              className="flex-1 h-[38px] bg-white dark:bg-slate-900 border-[1.5px] border-[#94a3b8] dark:border-slate-600 rounded-[8px] flex items-center justify-center text-[#334155] dark:text-slate-200 hover:bg-[#f1f5f9] dark:hover:bg-slate-800 active:scale-[0.98] transition cursor-pointer"
             >
-              <Award size={16} />
-              <span>{isBn ? 'মাসিক রিপোর্ট শিট দেখুন' : 'View Monthly Report Sheet'}</span>
+              <Share2 size={18} strokeWidth={1.8} />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyReport}
+              title="Copy"
+              className="flex-1 h-[38px] bg-white dark:bg-slate-900 border-[1.5px] border-[#94a3b8] dark:border-slate-600 rounded-[8px] flex items-center justify-center text-[#334155] dark:text-slate-200 hover:bg-[#f1f5f9] dark:hover:bg-slate-800 active:scale-[0.98] transition cursor-pointer"
+            >
+              {copiedJustNow ? <Check size={18} className="text-[#075e54] dark:text-[#25d366]" strokeWidth={2.2} /> : <Copy size={18} strokeWidth={1.8} />}
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setIsMonthlyModalOpen(true)}
+            className="w-full mt-[12px] bg-white dark:bg-slate-900 border-[1.5px] border-[#94a3b8] dark:border-slate-600 rounded-[8px] py-[10px] text-[12.5px] font-bold text-[#1e293b] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-center gap-2 cursor-pointer transition"
+          >
+            <span>{isBn ? 'মাসিক রিপোর্ট শিট দেখুন' : 'View Monthly Report Sheet'}</span>
+            {lastCloudSyncTime && <span className="w-1.5 h-1.5 rounded-full bg-[#25d366]" title={`Synced ${lastCloudSyncTime.toLocaleTimeString()}`} />}
+          </button>
         </div>
 
         {/* ===================== MODAL 1: SANGA MATRIX & MONTHLY VERDICT MODAL ===================== */}
@@ -1582,140 +1475,101 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
                           <th className="p-2 text-center font-black bg-sky-100/60 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300 border-b border-slate-200 dark:border-slate-700 min-w-[50px]">
                             Abs
                           </th>
+                          <th className="p-2 text-center font-black bg-amber-100/60 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-b border-slate-200 dark:border-slate-700 min-w-[58px]">
+                            Strikes
+                          </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {/* Voice Devotees */}
-                        <tr className="bg-amber-50/50 dark:bg-amber-950/20 font-bold text-amber-700 dark:text-amber-300">
-                          <td colSpan={35} className="p-1.5 px-3 uppercase tracking-wider text-[10px]">
-                            • Voice Devotees
-                          </td>
-                        </tr>
-                        {voiceStudents.map(student => {
-                          let totalBed = 0;
-                          let totalOut = 0;
-                          let totalAbs = 0;
-
-                          return (
-                            <tr key={student.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                              <td className="p-2 font-bold sticky left-0 bg-white dark:bg-slate-900 z-10 truncate max-w-[150px]">
-                                {cleanName(student.name)}
-                              </td>
-                              {Array.from({ length: 31 }, (_, i) => i + 1).map(day => {
-                                const dayStr = `${selectedVerdictMonth}-${String(day).padStart(2, '0')}`;
-                                const entry = dailyRecords[dayStr]?.[student.id];
-
-                                if (!entry) {
-                                  return (
-                                    <td key={day} className="p-1 text-center text-slate-300 dark:text-slate-700">
-                                      -
-                                    </td>
-                                  );
-                                }
-
-                                if (entry.isAbsent) {
-                                  totalAbs++;
-                                  return (
-                                    <td key={day} className="p-1 text-center text-sky-600 font-bold" title={entry.absenceReason || 'Absent'}>
-                                      A
-                                    </td>
-                                  );
-                                }
-
-                                if (!entry.sleptOnTime) {
-                                  totalOut++;
-                                  return (
-                                    <td key={day} className="p-1 text-center text-rose-600 font-black bg-rose-50 dark:bg-rose-950/30" title={entry.reason || 'Late Bed'}>
-                                      ✕
-                                    </td>
-                                  );
-                                }
-
-                                totalBed++;
-                                return (
-                                  <td key={day} className="p-1 text-center text-emerald-600 font-bold">
-                                    ✓
-                                  </td>
-                                );
-                              })}
-                              <td className="p-2 text-center font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50/30 dark:bg-emerald-950/20">
-                                {totalBed}
-                              </td>
-                              <td className="p-2 text-center font-bold text-rose-700 dark:text-rose-300 bg-rose-50/30 dark:bg-rose-950/20">
-                                {totalOut}
-                              </td>
-                              <td className="p-2 text-center font-bold text-sky-700 dark:text-sky-300 bg-sky-50/30 dark:bg-sky-950/20">
-                                {totalAbs}
+                        {([
+                          {
+                            label: '• Voice Devotees',
+                            headerClass: 'bg-amber-50/50 dark:bg-amber-950/20 font-bold text-amber-700 dark:text-amber-300',
+                            list: voiceStudents,
+                          },
+                          {
+                            label: '• Lotus Devotees',
+                            headerClass: 'bg-indigo-50/50 dark:bg-indigo-950/20 font-bold text-indigo-700 dark:text-indigo-300',
+                            list: lotusStudents,
+                          },
+                        ] as const).map(section => (
+                          <React.Fragment key={section.label}>
+                            <tr className={section.headerClass}>
+                              <td colSpan={36} className="p-1.5 px-3 uppercase tracking-wider text-[10px]">
+                                {section.label}
                               </td>
                             </tr>
-                          );
-                        })}
+                            {section.list.map(student => {
+                              let totalBed = 0;
+                              let totalOut = 0;
+                              let totalAbs = 0;
+                              const studentStrikes = devoteeStrikesMap[student.id]?.strikes ?? student.monthlyStrikes;
 
-                        {/* Lotus Devotees */}
-                        <tr className="bg-indigo-50/50 dark:bg-indigo-950/20 font-bold text-indigo-700 dark:text-indigo-300">
-                          <td colSpan={35} className="p-1.5 px-3 uppercase tracking-wider text-[10px]">
-                            • Lotus Devotees
-                          </td>
-                        </tr>
-                        {lotusStudents.map(student => {
-                          let totalBed = 0;
-                          let totalOut = 0;
-                          let totalAbs = 0;
-
-                          return (
-                            <tr key={student.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                              <td className="p-2 font-bold sticky left-0 bg-white dark:bg-slate-900 z-10 truncate max-w-[150px]">
-                                {cleanName(student.name)}
-                              </td>
-                              {Array.from({ length: 31 }, (_, i) => i + 1).map(day => {
-                                const dayStr = `${selectedVerdictMonth}-${String(day).padStart(2, '0')}`;
-                                const entry = dailyRecords[dayStr]?.[student.id];
-
-                                if (!entry) {
-                                  return (
-                                    <td key={day} className="p-1 text-center text-slate-300 dark:text-slate-700">
-                                      -
-                                    </td>
-                                  );
-                                }
-
-                                if (entry.isAbsent) {
-                                  totalAbs++;
-                                  return (
-                                    <td key={day} className="p-1 text-center text-sky-600 font-bold" title={entry.absenceReason || 'Absent'}>
-                                      A
-                                    </td>
-                                  );
-                                }
-
-                                if (!entry.sleptOnTime) {
-                                  totalOut++;
-                                  return (
-                                    <td key={day} className="p-1 text-center text-rose-600 font-black bg-rose-50 dark:bg-rose-950/30" title={entry.reason || 'Late Bed'}>
-                                      ✕
-                                    </td>
-                                  );
-                                }
-
-                                totalBed++;
-                                return (
-                                  <td key={day} className="p-1 text-center text-emerald-600 font-bold">
-                                    ✓
+                              return (
+                                <tr key={student.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                                  <td className="p-2 font-bold sticky left-0 bg-white dark:bg-slate-900 z-10 truncate max-w-[150px]">
+                                    {cleanName(student.name)}
                                   </td>
-                                );
-                              })}
-                              <td className="p-2 text-center font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50/30 dark:bg-emerald-950/20">
-                                {totalBed}
-                              </td>
-                              <td className="p-2 text-center font-bold text-rose-700 dark:text-rose-300 bg-rose-50/30 dark:bg-rose-950/20">
-                                {totalOut}
-                              </td>
-                              <td className="p-2 text-center font-bold text-sky-700 dark:text-sky-300 bg-sky-50/30 dark:bg-sky-950/20">
-                                {totalAbs}
-                              </td>
-                            </tr>
-                          );
-                        })}
+                                  {Array.from({ length: 31 }, (_, i) => i + 1).map(day => {
+                                    const dayStr = `${selectedVerdictMonth}-${String(day).padStart(2, '0')}`;
+                                    const entry = dailyRecords[dayStr]?.[student.id];
+
+                                    if (!entry) {
+                                      return (
+                                        <td key={day} className="p-1 text-center text-slate-300 dark:text-slate-700">
+                                          -
+                                        </td>
+                                      );
+                                    }
+
+                                    if (entry.isAbsent) {
+                                      totalAbs++;
+                                      return (
+                                        <td key={day} className="p-1 text-center text-sky-600 font-bold" title={entry.absenceReason || 'Absent'}>
+                                          A
+                                        </td>
+                                      );
+                                    }
+
+                                    if (!entry.sleptOnTime) {
+                                      totalOut++;
+                                      return (
+                                        <td key={day} className="p-1 text-center text-rose-600 font-black bg-rose-50 dark:bg-rose-950/30" title={entry.reason || 'Late Bed'}>
+                                          ✕
+                                        </td>
+                                      );
+                                    }
+
+                                    totalBed++;
+                                    return (
+                                      <td key={day} className="p-1 text-center text-emerald-600 font-bold">
+                                        ✓
+                                      </td>
+                                    );
+                                  })}
+                                  <td className="p-2 text-center font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50/30 dark:bg-emerald-950/20">
+                                    {totalBed}
+                                  </td>
+                                  <td className="p-2 text-center font-bold text-rose-700 dark:text-rose-300 bg-rose-50/30 dark:bg-rose-950/20">
+                                    {totalOut}
+                                  </td>
+                                  <td className="p-2 text-center font-bold text-sky-700 dark:text-sky-300 bg-sky-50/30 dark:bg-sky-950/20">
+                                    {totalAbs}
+                                  </td>
+                                  <td className={`p-2 text-center font-black ${
+                                    studentStrikes === 0
+                                      ? 'text-emerald-700 dark:text-emerald-300 bg-emerald-50/20 dark:bg-emerald-950/10'
+                                      : studentStrikes <= 2
+                                        ? 'text-amber-700 dark:text-amber-300 bg-amber-50/40 dark:bg-amber-950/20'
+                                        : 'text-rose-700 dark:text-rose-300 bg-rose-50/40 dark:bg-rose-950/20'
+                                  }`}>
+                                    {studentStrikes}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </React.Fragment>
+                        ))}
                       </tbody>
                     </table>
                   </div>
@@ -2071,6 +1925,215 @@ export const AshramDisciplineAudit: React.FC<{ embedded?: boolean }> = ({ embedd
                   {isBn ? 'নির্বাচন করুন' : 'Done'}
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* ===================== MODAL 6: SANGA STATUS & DETAILS PICKER MODAL ===================== */}
+        {activeStatusStudentId && (() => {
+          const targetStudent = students.find(s => s.id === activeStatusStudentId);
+          if (!targetStudent) return null;
+          const entry = getEntry(targetStudent.id);
+          const strikes = devoteeStrikesMap[targetStudent.id]?.strikes ?? targetStudent.monthlyStrikes;
+          const isNight = auditMode === 'NIGHT';
+          const isOnTime = isNight ? (!entry.isAbsent && entry.sleptOnTime) : (!entry.isAbsent && entry.morningProgramOnTime);
+
+          return (
+            <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
+              <div className="bg-white dark:bg-slate-900 rounded-[12px] border border-slate-200 dark:border-slate-700 w-full max-w-[330px] p-4 shadow-2xl space-y-3">
+                <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
+                  <div className="min-w-0">
+                    <h3 className="text-[14px] font-bold text-[#075e54] dark:text-[#25d366] truncate">
+                      {cleanName(targetStudent.name)}
+                    </h3>
+                    <p className="text-[11px] text-[#64748b]">
+                      {targetStudent.group} • {strikes} {isBn ? 'স্ট্রাইক' : strikes === 1 ? 'strike' : 'strikes'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveStatusStudentId(null)}
+                    className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+
+                {/* Sanga 3-option highlight stack */}
+                <div className="space-y-1.5 bg-[#f8fafc] dark:bg-slate-800/70 p-2 rounded-[8px] border border-[#cbd5e1] dark:border-slate-700">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateEntry(
+                        targetStudent.id,
+                        isNight ? { sleptOnTime: true, isAbsent: false, bedLateMinutes: 0 } : { morningProgramOnTime: true, isAbsent: false, mpLateMinutes: 0 }
+                      );
+                      triggerHaptic('light');
+                      if (isNight) setActiveStatusStudentId(null);
+                    }}
+                    className={`w-full py-2 rounded-[6px] text-[12.5px] font-bold border-[1.5px] transition cursor-pointer ${
+                      isOnTime
+                        ? 'bg-[#25d366]/15 border-[#25d366] text-[#075e54] dark:text-[#25d366]'
+                        : 'bg-white dark:bg-slate-900 border-transparent text-[#64748b] hover:text-[#0f172a]'
+                    }`}
+                  >
+                    {isNight ? 'In bed.' : (isBn ? 'অন-টাইম.' : 'On Time.')}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateEntry(
+                        targetStudent.id,
+                        isNight
+                          ? { isAbsent: true, sleptOnTime: true, absenceReason: entry.absenceReason || 'Home Leave' }
+                          : { isAbsent: true, absenceReason: entry.absenceReason || 'Home Leave' }
+                      );
+                      triggerHaptic('light');
+                    }}
+                    className={`w-full py-2 rounded-[6px] text-[12.5px] font-bold border-[1.5px] transition cursor-pointer ${
+                      entry.isAbsent
+                        ? 'bg-sky-500/15 border-sky-500 text-sky-900 dark:text-sky-300'
+                        : 'bg-white dark:bg-slate-900 border-transparent text-[#64748b] hover:text-[#0f172a]'
+                    }`}
+                  >
+                    {isNight ? 'Absent.' : (isBn ? 'ছুটি.' : 'Absent.')}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateEntry(
+                        targetStudent.id,
+                        isNight
+                          ? { sleptOnTime: false, isAbsent: false, bedLateMinutes: entry.bedLateMinutes || 15, reason: entry.reason || NIGHT_LATE_REASONS[0] }
+                          : { morningProgramOnTime: false, isAbsent: false, mpLateMinutes: entry.mpLateMinutes || 15 }
+                      );
+                      triggerHaptic('warning');
+                    }}
+                    className={`w-full py-2 rounded-[6px] text-[12.5px] font-bold border-[1.5px] transition cursor-pointer ${
+                      !entry.isAbsent && !isOnTime
+                        ? 'bg-rose-500/12 border-rose-500 text-rose-700 dark:text-rose-300'
+                        : 'bg-white dark:bg-slate-900 border-transparent text-[#64748b] hover:text-[#0f172a]'
+                    }`}
+                  >
+                    {isNight ? 'Not In bed.' : (isBn ? 'দেরি.' : 'Late.')}
+                  </button>
+                </div>
+
+                {/* Morning Sadhana toggles when Morning Mode */}
+                {!isNight && !entry.isAbsent && (
+                  <div className="space-y-1.5 pt-1">
+                    <p className="text-[11px] font-semibold text-[#64748b]">{isBn ? 'সকালের সাধনা' : 'Morning Sadhana'}</p>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => updateEntry(targetStudent.id, { mangalaratiAttended: !entry.mangalaratiAttended })}
+                        className={`py-1.5 px-1 rounded-[6px] text-[11px] font-bold border transition cursor-pointer ${
+                          entry.mangalaratiAttended
+                            ? 'bg-[#25d366]/15 border-[#25d366] text-[#075e54] dark:text-[#25d366]'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-400 line-through'
+                        }`}
+                      >
+                        {isBn ? 'মঙ্গল আরতি' : 'Mangalarati'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => updateEntry(targetStudent.id, { morningClassAttended: !entry.morningClassAttended })}
+                        className={`py-1.5 px-1 rounded-[6px] text-[11px] font-bold border transition cursor-pointer ${
+                          entry.morningClassAttended
+                            ? 'bg-[#25d366]/15 border-[#25d366] text-[#075e54] dark:text-[#25d366]'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-400 line-through'
+                        }`}
+                      >
+                        {isBn ? 'ভাগবত ক্লাস' : 'SB Class'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => updateEntry(targetStudent.id, { wokeUpOnTime: !entry.wokeUpOnTime })}
+                        className={`py-1.5 px-1 rounded-[6px] text-[11px] font-bold border transition cursor-pointer ${
+                          entry.wokeUpOnTime
+                            ? 'bg-[#25d366]/15 border-[#25d366] text-[#075e54] dark:text-[#25d366]'
+                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-400 line-through'
+                        }`}
+                      >
+                        {isBn ? 'জাগরণ ৪টা' : 'Wake 4 AM'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setActiveStatusStudentId(null)}
+                  className="w-full py-2 rounded-[8px] bg-[#075e54] hover:bg-[#054a42] text-white text-xs font-bold transition cursor-pointer"
+                >
+                  {isBn ? 'সম্পন্ন' : 'OK'}
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* ===================== MODAL 7: GROUP & MEMBER MANAGEMENT (পরিচালনা) ===================== */}
+        {manageGroupTarget && (
+          <div className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
+            <div className="bg-white dark:bg-slate-900 rounded-[12px] border border-slate-200 dark:border-slate-700 w-full max-w-[350px] p-4 shadow-2xl space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2">
+                <h3 className="text-[14px] font-bold text-[#075e54] dark:text-[#25d366]">
+                  {manageGroupTarget} Devotees • {isBn ? 'পরিচালনা' : 'Manage'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setManageGroupTarget(null)}
+                  className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+
+              <div className="max-h-[55vh] overflow-y-auto space-y-1.5 pr-0.5">
+                {students.filter(s => s.group === manageGroupTarget).map(s => {
+                  const stStrikes = devoteeStrikesMap[s.id]?.strikes ?? s.monthlyStrikes;
+                  return (
+                    <div
+                      key={s.id}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[7px] bg-[#f8fafc] dark:bg-slate-800/70 border border-[#e2e8f0] dark:border-slate-700"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[12.5px] font-semibold text-[#1e293b] dark:text-slate-100 truncate">
+                          {cleanName(s.name)}
+                        </p>
+                        <p className="text-[10.5px] text-[#64748b]">
+                          {stStrikes} {isBn ? 'স্ট্রাইক' : stStrikes === 1 ? 'strike' : 'strikes'}
+                        </p>
+                      </div>
+
+                      {canEditGroup ? (
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateDevoteeGroup(s.id, s.group === 'VOICE' ? 'LOTUS' : 'VOICE')}
+                          className="px-2 py-1 rounded text-[11px] font-bold bg-white dark:bg-slate-900 border border-[#cbd5e1] dark:border-slate-700 text-[#075e54] dark:text-[#25d366] hover:border-[#25d366] cursor-pointer shrink-0"
+                        >
+                          → {s.group === 'VOICE' ? 'LOTUS' : 'VOICE'}
+                        </button>
+                      ) : (
+                        <span className="text-[11px] font-semibold text-[#64748b] shrink-0">{s.group}</span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setManageGroupTarget(null)}
+                className="w-full py-2 rounded-[8px] bg-[#e2e8f0] dark:bg-slate-800 text-[#334155] dark:text-slate-200 text-xs font-bold cursor-pointer"
+              >
+                {isBn ? 'বন্ধ করুন (Close)' : 'Close'}
+              </button>
             </div>
           </div>
         )}
