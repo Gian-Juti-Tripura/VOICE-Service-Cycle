@@ -47,7 +47,7 @@ ALTER TABLE public.members ADD COLUMN IF NOT EXISTS scale_id INTEGER DEFAULT 2;
 ALTER TABLE public.members ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now());
 ALTER TABLE public.members ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT timezone('utc'::text, now());
 
--- 3. Services Table (12 Seva Slots)
+-- 3. Services Table (Seva Slots)
 CREATE TABLE IF NOT EXISTS public.services (
     id TEXT PRIMARY KEY,
     name_bn TEXT NOT NULL,
@@ -56,8 +56,13 @@ CREATE TABLE IF NOT EXISTS public.services (
     desc_en TEXT,
     timing TEXT NOT NULL,
     is_active BOOLEAN NOT NULL DEFAULT true,
+    difficulty TEXT,
+    weight NUMERIC(4, 2),
     created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
+
+ALTER TABLE public.services ADD COLUMN IF NOT EXISTS difficulty TEXT;
+ALTER TABLE public.services ADD COLUMN IF NOT EXISTS weight NUMERIC(4, 2);
 
 -- 4. Assignment Overrides Table (Service Cycle Replacements & Absences)
 CREATE TABLE IF NOT EXISTS public.assignment_overrides (

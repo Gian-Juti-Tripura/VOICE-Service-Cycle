@@ -14,18 +14,20 @@ export const calculateDailyAssignments = (
   const dayOfMonth = date.getDate();
   const assignments: DailyAssignment[] = [];
 
-  // Sort members by their cycleOrder (0 to 11) to ensure deterministic results
+  // Sort members by their cycleOrder (0 to N-1) to ensure deterministic results
   const sortedMembers = [...members].sort((a, b) => a.cycleOrder - b.cycleOrder);
+  const activeServices = services.filter(s => s.isActive !== false);
+  if (activeServices.length === 0) return [];
 
   // First pass: Calculate base assignments
   sortedMembers.forEach((member) => {
     if (!member.isActive) return;
 
-    const activeServicesCount = services.length;
+    const activeServicesCount = activeServices.length;
     // We use the array index instead of the raw ID string. This handles gaps in IDs natively.
     // e.g. If services = [1, 2, 4], services[0] is ID '1', services[2] is ID '4'.
-    const serviceIndex = (member.cycleOrder + dayOfMonth + 3) % activeServicesCount;
-    const service = services[serviceIndex];
+    const serviceIndex = (((member.cycleOrder + dayOfMonth + 3) % activeServicesCount) + activeServicesCount) % activeServicesCount;
+    const service = activeServices[serviceIndex];
     
     if (service) {
       assignments.push({

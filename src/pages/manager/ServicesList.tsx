@@ -26,7 +26,7 @@ export default function ServicesList() {
     async function fetchServices() {
       try {
         const servicesList = await localDb.getServices();
-        servicesList.sort((a, b) => parseInt(a.id) - parseInt(b.id));
+        servicesList.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
         setServices(servicesList);
       } catch (err: any) {
         console.error('Error fetching services:', err);

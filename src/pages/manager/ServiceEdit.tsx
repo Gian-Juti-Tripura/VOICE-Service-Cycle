@@ -6,7 +6,8 @@ import type { ServiceDefinition } from '../../types';
 import { useLanguage } from '../../context/LanguageContext';
 import { useAuth } from '../../context/AuthContext';
 import { Save, Loader2, Trash2, ShieldAlert } from 'lucide-react';
-import { DIFFICULTY_LABELS } from '../../utils/emergencyCycleEngine';
+import { DIFFICULTY_LABELS, getServiceDifficultyMeta } from '../../utils/emergencyCycleEngine';
+import toast from 'react-hot-toast';
 
 type DifficultyLevel = 'LIGHT' | 'LIGHT_MEDIUM' | 'MEDIUM' | 'MEDIUM_HIGH' | 'HEAVY';
 
@@ -56,7 +57,12 @@ export default function ServiceEdit() {
       try {
         const service = await localDb.getService(id!);
         if (service) {
-          setFormData(service);
+          const fallbackMeta = getServiceDifficultyMeta(service.id, service);
+          setFormData({
+            ...service,
+            difficulty: service.difficulty ?? fallbackMeta.difficulty,
+            weight: service.weight ?? fallbackMeta.weight,
+          });
         } else {
           setError('Service not found');
         }
@@ -95,7 +101,7 @@ export default function ServiceEdit() {
 
     try {
       await localDb.saveService({
-        id: formData.id!,
+        id: formData.id.trim(),
         nameBn: formData.nameBn || '',
         nameEn: formData.nameEn || '',
         descBn: formData.descBn || '',
@@ -105,10 +111,13 @@ export default function ServiceEdit() {
         difficulty: formData.difficulty,
         weight: formData.weight,
       });
+      toast.success(isBn ? 'সেবার তথ্য সংরক্ষিত হয়েছে!' : 'Service saved successfully!');
       navigate('/manager/services');
     } catch (err: any) {
       console.error(err);
-      setError(err.message || 'Failed to save service');
+      const msg = err.message || 'Failed to save service';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -120,10 +129,13 @@ export default function ServiceEdit() {
     setError('');
     try {
       await localDb.deleteService(id!);
+      toast.success(isBn ? 'সেবাটি মুছে ফেলা হয়েছে' : 'Service deleted');
       navigate('/manager/services');
     } catch (err: any) {
       console.error(err);
-      setError(err.message || 'Failed to delete service');
+      const msg = err.message || 'Failed to delete service';
+      setError(msg);
+      toast.error(msg);
       setSaving(false);
     }
   };

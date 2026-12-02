@@ -81,98 +81,123 @@ export const CANONICAL_SERVICES_LIST: ServiceDefinition[] = [
   { id: '12', nameEn: 'Cooking at night + Shayan + Nrisimha Arati Kirton', nameBn: 'রাতে রান্না করা + শয়ন + নৃসিংহ আরতি কীর্তন', descEn: 'Cooking at night + Shayan + Nrisimha Arati Kirton', descBn: 'রাতে রান্না করা + শয়ন + নৃসিংহ আরতি কীর্তন', timing: 'Enter Before 7:00 PM', isActive: true }
 ];
 
+const STORAGE_SERVICE_DIFFICULTY = 'voice_service_difficulty_v1';
+
+interface ServiceDifficultyCacheEntry {
+  difficulty?: ServiceDefinition['difficulty'];
+  weight?: number;
+}
+
+function getLocalServiceDifficultyMap(): Record<string, ServiceDifficultyCacheEntry> {
+  try {
+    const raw = localStorage.getItem(STORAGE_SERVICE_DIFFICULTY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalServiceDifficultyEntry(
+  serviceId: string,
+  entry: ServiceDifficultyCacheEntry | null
+): void {
+  try {
+    const map = getLocalServiceDifficultyMap();
+    if (!entry || (!entry.difficulty && entry.weight == null)) {
+      delete map[serviceId];
+    } else {
+      map[serviceId] = entry;
+    }
+    localStorage.setItem(STORAGE_SERVICE_DIFFICULTY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota/availability errors
+  }
+}
+
+function isNonCycleMemberRow(m: any): boolean {
+  const nameLower = String(m.full_name || '').toLowerCase();
+  return (
+    m.id === 'dev_caretaker' ||
+    m.id === 'alumni_akash' ||
+    (typeof m.cycle_order === 'number' && m.cycle_order < 0) ||
+    nameLower.includes('rasvihari') ||
+    nameLower.includes('akash paul')
+  );
+}
+
+function isMissingColumnSchemaError(err: { code?: string; message?: string } | null): boolean {
+  if (!err) return false;
+  const msg = String(err.message || '').toLowerCase();
+  return (
+    err.code === 'PGRST204' ||
+    err.code === '42703' ||
+    msg.includes('schema cache') ||
+    msg.includes('column')
+  );
+}
+
 export const localDb = {
   // Members
   getMembers: async (): Promise<Member[]> => {
     try {
-      // 1. Proactive cloud cleanup for Supabase database
-      try {
-        supabase.from('services').delete().eq('id', '0').then(() => {});
-        supabase.from('members').delete().like('id', 'dev_%').neq('id', 'dev_caretaker').then(() => {});
-        supabase.from('members').update({ role: 'ADMIN', cycle_order: -1 }).eq('id', 'dev_caretaker').then(() => {});
-      } catch {
-        // non-blocking
-      }
-
       const { data, error } = await supabase
         .from('members')
         .select('*')
         .order('cycle_order', { ascending: true });
-        
+
       if (error) throw new Error(error.message);
-      
-      // Filter strictly for the 12 active student devotees (excluding Counselor HG Rasvihari KC Das & Alumni)
-      const validMembers: Member[] = [];
-      const seenOrders = new Set<number>();
 
+      if (!data || data.length === 0) {
+        localStorage.setItem('voice_cached_members_v4', JSON.stringify(CANONICAL_MEMBERS_LIST));
+        return CANONICAL_MEMBERS_LIST;
+      }
+
+      const cycleMembers: Member[] = [];
       data.forEach((m: any) => {
-        if (
-          m.id === 'dev_caretaker' || 
-          m.id === 'alumni_akash' ||
-          m.role === 'ADMIN' || 
-          m.full_name?.toLowerCase().includes('rasvihari') || 
-          m.full_name?.toLowerCase().includes('akash paul')
-        ) {
-          return;
-        }
+        if (isNonCycleMemberRow(m)) return;
 
-        const canonicalMatch = CANONICAL_MEMBERS_LIST.find(c => 
-          c.id === m.id || 
-          c.fullName.toLowerCase() === m.full_name?.trim().toLowerCase() ||
-          c.cycleOrder === m.cycle_order
-        );
-
-        const order = canonicalMatch ? canonicalMatch.cycleOrder : (typeof m.cycle_order === 'number' && m.cycle_order >= 0 ? m.cycle_order : -1);
-        if (order >= 0 && order < 12 && !seenOrders.has(order)) {
-          seenOrders.add(order);
-          validMembers.push({
-            id: `member_${order}`,
-            fullName: canonicalMatch ? canonicalMatch.fullName : m.full_name,
-            phone: m.phone || (canonicalMatch?.phone ?? ''),
-            dob: m.dob || (canonicalMatch?.dob ?? ''),
-            userId: m.user_id,
-            isActive: true,
-            cycleOrder: order,
-            createdAt: m.created_at || new Date().toISOString(),
-            updatedAt: m.updated_at || new Date().toISOString()
-          });
-        }
+        cycleMembers.push({
+          id: String(m.id),
+          fullName: String(m.full_name || ''),
+          phone: m.phone || '',
+          dob: m.dob || '',
+          userId: m.user_id || undefined,
+          isActive: m.is_active !== false,
+          cycleOrder: typeof m.cycle_order === 'number' ? m.cycle_order : cycleMembers.length,
+          createdAt: m.created_at || new Date().toISOString(),
+          updatedAt: m.updated_at || new Date().toISOString()
+        });
       });
 
-      // Guarantee all 12 slots 0 to 11 are filled
-      CANONICAL_MEMBERS_LIST.forEach(canonical => {
-        if (!seenOrders.has(canonical.cycleOrder)) {
-          seenOrders.add(canonical.cycleOrder);
-          validMembers.push(canonical);
-        }
-      });
-
-      validMembers.sort((a, b) => a.cycleOrder - b.cycleOrder);
-      localStorage.setItem('voice_cached_members_v4', JSON.stringify(validMembers));
-      return validMembers;
+      cycleMembers.sort((a, b) => a.cycleOrder - b.cycleOrder);
+      localStorage.setItem('voice_cached_members_v4', JSON.stringify(cycleMembers));
+      return cycleMembers;
     } catch {
       const cached = localStorage.getItem('voice_cached_members_v4');
       return cached ? JSON.parse(cached) : CANONICAL_MEMBERS_LIST;
     }
   },
-  
+
   saveMembers: async (members: Member[]): Promise<void> => {
-    localStorage.setItem('voice_cached_members_v4', JSON.stringify(members));
     const records = members.map(m => ({
       id: m.id,
       full_name: m.fullName,
-      phone: m.phone,
-      dob: m.dob,
-      user_id: m.userId,
-      is_active: m.isActive,
+      phone: m.phone || null,
+      dob: m.dob || null,
+      user_id: m.userId || null,
+      is_active: m.isActive !== false,
       cycle_order: m.cycleOrder,
       created_at: m.createdAt,
       updated_at: m.updatedAt
     }));
-    
-    await supabase.from('members').upsert(records);
+
+    if (records.length > 0) {
+      const { error } = await supabase.from('members').upsert(records);
+      if (error) throw new Error(error.message);
+    }
+    localStorage.setItem('voice_cached_members_v4', JSON.stringify(members));
   },
-  
+
   getMember: async (id: string): Promise<Member | null> => {
     try {
       const { data, error } = await supabase
@@ -180,17 +205,17 @@ export const localDb = {
         .select('*')
         .eq('id', id)
         .single();
-        
+
       if (error || !data) return null;
-      
+
       return {
         id: data.id,
         fullName: data.full_name,
-        phone: data.phone,
-        dob: data.dob,
-        userId: data.user_id,
-        isActive: data.is_active,
-        cycleOrder: data.cycle_order,
+        phone: data.phone || '',
+        dob: data.dob || '',
+        userId: data.user_id || undefined,
+        isActive: data.is_active !== false,
+        cycleOrder: typeof data.cycle_order === 'number' ? data.cycle_order : 0,
         createdAt: data.created_at,
         updatedAt: data.updated_at
       };
@@ -199,60 +224,67 @@ export const localDb = {
       return members.find(m => m.id === id) || null;
     }
   },
-  
+
   saveMember: async (member: Member): Promise<void> => {
-    await supabase.from('members').upsert({
+    const { error } = await supabase.from('members').upsert({
       id: member.id,
       full_name: member.fullName,
-      phone: member.phone,
-      dob: member.dob,
-      user_id: member.userId,
-      is_active: member.isActive,
+      phone: member.phone || null,
+      dob: member.dob || null,
+      user_id: member.userId || null,
+      is_active: member.isActive !== false,
       cycle_order: member.cycleOrder,
       created_at: member.createdAt,
       updated_at: member.updatedAt
     });
+    if (error) throw new Error(error.message);
+
+    try {
+      const cachedRaw = localStorage.getItem('voice_cached_members_v4');
+      if (cachedRaw) {
+        const cached: Member[] = JSON.parse(cachedRaw);
+        const idx = cached.findIndex(m => m.id === member.id);
+        if (idx >= 0) cached[idx] = member;
+        else cached.push(member);
+        cached.sort((a, b) => a.cycleOrder - b.cycleOrder);
+        localStorage.setItem('voice_cached_members_v4', JSON.stringify(cached));
+      }
+    } catch {
+      // ignore cache sync error
+    }
   },
-  
+
   // Services
   getServices: async (): Promise<ServiceDefinition[]> => {
     try {
       const { data, error } = await supabase
         .from('services')
         .select('*');
-        
+
       if (error) throw new Error(error.message);
-      
-      const serviceMap = new Map<string, ServiceDefinition>();
-      data.forEach((s: any) => {
-        const numId = parseInt(s.id);
-        if (numId >= 1 && numId <= 12 && !serviceMap.has(s.id)) {
-          const canonical = CANONICAL_SERVICES_LIST.find(c => c.id === s.id);
-          serviceMap.set(s.id, {
-            id: s.id,
-            nameBn: s.name_bn || canonical?.nameBn || '',
-            nameEn: s.name_en || canonical?.nameEn || '',
-            descBn: s.desc_bn || canonical?.descBn || '',
-            descEn: s.desc_en || canonical?.descEn || '',
-            timing: s.timing || canonical?.timing || '',
-            isActive: true,
-            difficulty: s.difficulty || undefined,
-            weight: s.weight != null ? Number(s.weight) : undefined
-          });
-        }
+
+      if (!data || data.length === 0) {
+        localStorage.setItem('voice_cached_services_v4', JSON.stringify(CANONICAL_SERVICES_LIST));
+        return CANONICAL_SERVICES_LIST;
+      }
+
+      const localMeta = getLocalServiceDifficultyMap();
+      const services: ServiceDefinition[] = data.map((s: any) => {
+        const meta = localMeta[String(s.id)];
+        return {
+          id: String(s.id),
+          nameBn: s.name_bn || '',
+          nameEn: s.name_en || '',
+          descBn: s.desc_bn || '',
+          descEn: s.desc_en || '',
+          timing: s.timing || '',
+          isActive: s.is_active !== false,
+          difficulty: s.difficulty || meta?.difficulty || undefined,
+          weight: s.weight != null ? Number(s.weight) : meta?.weight
+        };
       });
 
-      // Fill any missing service with CANONICAL_SERVICES_LIST
-      CANONICAL_SERVICES_LIST.forEach(c => {
-        if (!serviceMap.has(c.id)) {
-          serviceMap.set(c.id, c);
-        }
-      });
-
-      const services = Array.from(serviceMap.values())
-        .sort((a, b) => parseInt(a.id) - parseInt(b.id))
-        .slice(0, 12);
-
+      services.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
       localStorage.setItem('voice_cached_services_v4', JSON.stringify(services));
       return services;
     } catch {
@@ -260,59 +292,135 @@ export const localDb = {
       return cached ? JSON.parse(cached) : CANONICAL_SERVICES_LIST;
     }
   },
-  
+
   saveServices: async (services: ServiceDefinition[]): Promise<void> => {
-    localStorage.setItem('voice_cached_services', JSON.stringify(services));
-    const records = services.map(s => ({
+    const baseRecords = services.map(s => ({
       id: s.id,
       name_bn: s.nameBn,
       name_en: s.nameEn,
       desc_bn: s.descBn,
       desc_en: s.descEn,
       timing: s.timing,
-      is_active: s.isActive
+      is_active: s.isActive !== false
     }));
-    
-    await supabase.from('services').upsert(records);
+
+    const { error } = await supabase.from('services').upsert(baseRecords);
+    if (error) throw new Error(error.message);
+
+    services.forEach(s => {
+      if (s.difficulty || s.weight != null) {
+        saveLocalServiceDifficultyEntry(s.id, { difficulty: s.difficulty, weight: s.weight });
+      }
+    });
+    localStorage.setItem('voice_cached_services_v4', JSON.stringify(services));
   },
 
   getService: async (id: string): Promise<ServiceDefinition | null> => {
     const services = await localDb.getServices();
     return services.find(s => s.id === id) || null;
   },
-  
+
   saveService: async (service: ServiceDefinition): Promise<void> => {
-    await supabase.from('services').upsert({
+    saveLocalServiceDifficultyEntry(service.id, {
+      difficulty: service.difficulty,
+      weight: service.weight
+    });
+
+    const corePayload = {
       id: service.id,
       name_bn: service.nameBn,
       name_en: service.nameEn,
       desc_bn: service.descBn,
       desc_en: service.descEn,
       timing: service.timing,
-      is_active: service.isActive,
+      is_active: service.isActive !== false
+    };
+
+    const fullPayload = {
+      ...corePayload,
       difficulty: service.difficulty || null,
       weight: service.weight != null ? service.weight : null
-    });
+    };
+
+    let { error } = await supabase.from('services').upsert(fullPayload);
+    if (isMissingColumnSchemaError(error)) {
+      const retry = await supabase.from('services').upsert(corePayload);
+      error = retry.error;
+    }
+    if (error) throw new Error(error.message);
+
+    try {
+      const cachedRaw = localStorage.getItem('voice_cached_services_v4');
+      if (cachedRaw) {
+        const cached: ServiceDefinition[] = JSON.parse(cachedRaw);
+        const idx = cached.findIndex(s => s.id === service.id);
+        if (idx >= 0) cached[idx] = service;
+        else cached.push(service);
+        cached.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+        localStorage.setItem('voice_cached_services_v4', JSON.stringify(cached));
+      }
+    } catch {
+      // ignore cache sync error
+    }
   },
 
   deleteService: async (id: string): Promise<void> => {
-    await supabase.from('assignment_overrides').delete().eq('service_id', id);
-    await supabase.from('services').delete().eq('id', id);
+    const { error: overrideErr } = await supabase
+      .from('assignment_overrides')
+      .delete()
+      .eq('service_id', id);
+    if (overrideErr) throw new Error(overrideErr.message);
+
+    const { error: serviceErr } = await supabase
+      .from('services')
+      .delete()
+      .eq('id', id);
+    if (serviceErr) throw new Error(serviceErr.message);
+
+    saveLocalServiceDifficultyEntry(id, null);
+    try {
+      const cachedRaw = localStorage.getItem('voice_cached_services_v4');
+      if (cachedRaw) {
+        const cached: ServiceDefinition[] = JSON.parse(cachedRaw);
+        localStorage.setItem(
+          'voice_cached_services_v4',
+          JSON.stringify(cached.filter(s => s.id !== id))
+        );
+      }
+    } catch {
+      // ignore cache sync error
+    }
   },
 
   deleteMember: async (id: string): Promise<void> => {
-    await supabase.from('assignment_overrides').delete().eq('member_id', id);
-    await supabase.from('assignment_overrides').delete().eq('replacement_member_id', id);
-    await supabase.from('members').delete().eq('id', id);
+    const { error: err1 } = await supabase
+      .from('assignment_overrides')
+      .delete()
+      .eq('member_id', id);
+    if (err1) throw new Error(err1.message);
 
-    const members = await localDb.getMembers();
-    for (let i = 0; i < members.length; i++) {
-      members[i].cycleOrder = i;
-      members[i].updatedAt = new Date().toISOString();
+    const { error: err2 } = await supabase
+      .from('assignment_overrides')
+      .delete()
+      .eq('replacement_member_id', id);
+    if (err2) throw new Error(err2.message);
+
+    const { error: memberErr } = await supabase
+      .from('members')
+      .delete()
+      .eq('id', id);
+    if (memberErr) throw new Error(memberErr.message);
+
+    const remaining = (await localDb.getMembers()).filter(m => m.id !== id);
+    for (let i = 0; i < remaining.length; i++) {
+      remaining[i].cycleOrder = i;
+      remaining[i].updatedAt = new Date().toISOString();
     }
-    
-    if (members.length > 0) {
-      await localDb.saveMembers(members);
+
+    if (remaining.length > 0) {
+      await localDb.saveMembers(remaining);
+    } else {
+      localStorage.setItem('voice_cached_members_v4', '[]');
     }
   },
 
@@ -368,7 +476,7 @@ export const localDb = {
   },
   
   saveOverride: async (override: AssignmentOverride): Promise<void> => {
-    await supabase.from('assignment_overrides').upsert({
+    const { error } = await supabase.from('assignment_overrides').upsert({
       id: override.id,
       date_str: override.dateStr,
       member_id: override.memberId,
@@ -379,10 +487,12 @@ export const localDb = {
       manager_id: override.managerId,
       timestamp: override.timestamp
     });
+    if (error) throw new Error(error.message);
   },
 
   deleteOverride: async (id: string): Promise<void> => {
-    await supabase.from('assignment_overrides').delete().eq('id', id);
+    const { error } = await supabase.from('assignment_overrides').delete().eq('id', id);
+    if (error) throw new Error(error.message);
   },
 
   // Sadhana Logs

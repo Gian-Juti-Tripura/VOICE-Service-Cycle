@@ -5,6 +5,7 @@ import { localDb } from '../../utils/localDb';
 import type { Member } from '../../types';
 import { useLanguage } from '../../context/LanguageContext';
 import { Save, Loader2, Trash2 } from 'lucide-react';
+import toast from 'react-hot-toast';
 
 export default function MemberEdit() {
   const { id } = useParams<{ id: string }>();
@@ -49,6 +50,12 @@ export default function MemberEdit() {
     setError('');
 
     try {
+      const trimmedName = (formData.fullName || '').trim();
+      const trimmedPhone = (formData.phone || '').trim();
+      if (!trimmedName) {
+        throw new Error(language === 'bn' ? 'সদস্যের নাম প্রয়োজন' : 'Member name is required');
+      }
+
       if (isNew) {
         const members = await localDb.getMembers();
         const maxCycleOrder = members.length > 0 ? Math.max(...members.map(m => m.cycleOrder)) : -1;
@@ -56,28 +63,35 @@ export default function MemberEdit() {
         
         await localDb.saveMember({
           id: newId,
-          fullName: formData.fullName || '',
-          phone: formData.phone || '',
+          fullName: trimmedName,
+          phone: trimmedPhone,
           dob: formData.dob || '',
           isActive: formData.isActive !== false,
           cycleOrder: maxCycleOrder + 1,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString()
         });
+        toast.success(language === 'bn' ? 'নতুন ভক্ত যুক্ত হয়েছে!' : 'New devotee added!');
       } else {
         const member = await localDb.getMember(id!);
-        if (member) {
-          await localDb.saveMember({
-            ...member,
-            ...formData,
-            updatedAt: new Date().toISOString()
-          });
+        if (!member) {
+          throw new Error('Member not found');
         }
+        await localDb.saveMember({
+          ...member,
+          ...formData,
+          fullName: trimmedName,
+          phone: trimmedPhone,
+          updatedAt: new Date().toISOString()
+        });
+        toast.success(language === 'bn' ? 'ভক্তের তথ্য সংরক্ষিত হয়েছে!' : 'Devotee details saved!');
       }
       navigate('/manager/members');
     } catch (err: any) {
       console.error(err);
-      setError(err.message || 'Failed to save member');
+      const msg = err.message || 'Failed to save member';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -90,10 +104,13 @@ export default function MemberEdit() {
     setError('');
     try {
       await localDb.deleteMember(id!);
+      toast.success(language === 'bn' ? 'সদস্য মুছে ফেলা হয়েছে' : 'Member deleted');
       navigate('/manager/members');
     } catch (err: any) {
       console.error(err);
-      setError(err.message || 'Failed to delete member');
+      const msg = err.message || 'Failed to delete member';
+      setError(msg);
+      toast.error(msg);
       setSaving(false);
     }
   };
