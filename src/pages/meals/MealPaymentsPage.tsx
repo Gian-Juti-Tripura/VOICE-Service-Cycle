@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { MealHeader } from '../../components/meals/MealHeader';
 import { 
@@ -9,10 +9,23 @@ import {
   getStoredPayments, 
   saveStoredPayments, 
   getStoredMealMembers,
+  getMembersForMonth,
   getStoredBazar,
   getStoredMealOverrides,
-  getStoredWeights
+  getStoredWeights,
+  getStoredMonthlyMealOverrides,
+  getStoredMonthlyPrevBalanceOverrides,
+  getStoredMonthlyDepositOverrides,
+  MEAL_MEMBERS_UPDATED_EVENT,
+  MEAL_DATA_UPDATED_EVENT
 } from '../../data/mealStore';
+import {
+  ALL_MEAL_SYNC_TABLES,
+  fetchMealCloudState,
+  syncUpsertPaymentToCloud,
+  syncDeletePaymentFromCloud
+} from '../../services/mealSyncService';
+import { useSupabaseSync } from '../../hooks/useSupabaseSync';
 import { type Payment, type PaymentMethod } from '../../types/mealTypes';
 import { computeMonthlyReport, getTodayInDhaka } from '../../lib/mealReportingEngine';
 import toast from 'react-hot-toast';
@@ -23,11 +36,55 @@ export const MealPaymentsPage: React.FC = () => {
 
   const [selectedMonth, setSelectedMonth] = useState<string>(today.monthKey);
   const [paymentsList, setPaymentsList] = useState<Payment[]>(() => getStoredPayments());
-  const members = useMemo(() => getStoredMealMembers(), []);
+  const [allMembers, setAllMembers] = useState(() => getStoredMealMembers());
+  const [members, setMembers] = useState(() => getMembersForMonth(selectedMonth, allMembers));
+  const [bazar, setBazar] = useState(() => getStoredBazar());
+  const [overrides, setOverrides] = useState(() => getStoredMealOverrides());
+  const [monthlyMealOverrides, setMonthlyMealOverrides] = useState(() => getStoredMonthlyMealOverrides());
+  const [monthlyPrevOverrides, setMonthlyPrevOverrides] = useState(() => getStoredMonthlyPrevBalanceOverrides());
+  const [monthlyDepositOverrides, setMonthlyDepositOverrides] = useState(() => getStoredMonthlyDepositOverrides());
+
+  const syncLocalFromStorage = useCallback(() => {
+    const nextAll = getStoredMealMembers();
+    setAllMembers(prev => (JSON.stringify(prev) === JSON.stringify(nextAll) ? prev : nextAll));
+    setMembers(getMembersForMonth(selectedMonth, nextAll));
+    const latestPayments = getStoredPayments();
+    setPaymentsList(prev => (JSON.stringify(prev) === JSON.stringify(latestPayments) ? prev : latestPayments));
+    const latestBazar = getStoredBazar();
+    setBazar(prev => (JSON.stringify(prev) === JSON.stringify(latestBazar) ? prev : latestBazar));
+    const latestOverrides = getStoredMealOverrides();
+    setOverrides(prev => (JSON.stringify(prev) === JSON.stringify(latestOverrides) ? prev : latestOverrides));
+    setMonthlyMealOverrides(getStoredMonthlyMealOverrides());
+    setMonthlyPrevOverrides(getStoredMonthlyPrevBalanceOverrides());
+    setMonthlyDepositOverrides(getStoredMonthlyDepositOverrides());
+  }, [selectedMonth]);
+
+  useEffect(() => {
+    syncLocalFromStorage();
+    window.addEventListener(MEAL_MEMBERS_UPDATED_EVENT, syncLocalFromStorage);
+    window.addEventListener(MEAL_DATA_UPDATED_EVENT, syncLocalFromStorage);
+    return () => {
+      window.removeEventListener(MEAL_MEMBERS_UPDATED_EVENT, syncLocalFromStorage);
+      window.removeEventListener(MEAL_DATA_UPDATED_EVENT, syncLocalFromStorage);
+    };
+  }, [syncLocalFromStorage]);
+
+  const handleCloudRefresh = useCallback(async () => {
+    await fetchMealCloudState(selectedMonth);
+    syncLocalFromStorage();
+  }, [selectedMonth, syncLocalFromStorage]);
+
+  useSupabaseSync(ALL_MEAL_SYNC_TABLES, handleCloudRefresh);
 
   // Form State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [memberId, setMemberId] = useState(members[0]?.id || 'member_0');
+
+  useEffect(() => {
+    if (members.length > 0 && !members.some((m) => m.id === memberId)) {
+      setMemberId(members[0].id);
+    }
+  }, [members, memberId]);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('BKASH');
   const [trxId, setTrxId] = useState('');
@@ -37,23 +94,28 @@ export const MealPaymentsPage: React.FC = () => {
   // Search
   const [searchQuery, setSearchQuery] = useState('');
 
-  useEffect(() => {
-    saveStoredPayments(paymentsList);
-  }, [paymentsList]);
-
   // Compute live report to display devotee current passbook balances
   const report = useMemo(() => {
-    const bazar = getStoredBazar();
-    const overrides = getStoredMealOverrides();
     const weights = getStoredWeights();
-    return computeMonthlyReport(selectedMonth, members, bazar, paymentsList, overrides, [], weights);
-  }, [selectedMonth, members, paymentsList]);
+    return computeMonthlyReport(
+      selectedMonth,
+      members,
+      bazar,
+      paymentsList,
+      overrides,
+      [],
+      weights,
+      monthlyMealOverrides,
+      monthlyPrevOverrides,
+      monthlyDepositOverrides
+    );
+  }, [selectedMonth, members, bazar, paymentsList, overrides, monthlyMealOverrides, monthlyPrevOverrides, monthlyDepositOverrides]);
 
   // Filtered payments
   const filteredPayments = useMemo(() => {
     return paymentsList.filter(p => {
       const matchMonth = p.month === selectedMonth;
-      const member = members.find(m => m.id === p.memberId);
+      const member = allMembers.find(m => m.id === p.memberId);
       const memberName = member ? member.name.toLowerCase() : '';
       const matchSearch = searchQuery === '' ||
         memberName.includes(searchQuery.toLowerCase()) ||
@@ -61,7 +123,7 @@ export const MealPaymentsPage: React.FC = () => {
         (p.note && p.note.toLowerCase().includes(searchQuery.toLowerCase()));
       return matchMonth && matchSearch;
     }).sort((a, b) => b.date.localeCompare(a.date));
-  }, [paymentsList, selectedMonth, members, searchQuery]);
+  }, [paymentsList, selectedMonth, allMembers, searchQuery]);
 
   const totalMonthPayments = useMemo(() => {
     return paymentsList
@@ -91,7 +153,10 @@ export const MealPaymentsPage: React.FC = () => {
       createdAt: new Date().toISOString()
     };
 
-    setPaymentsList(prev => [newPayment, ...prev]);
+    const nextPayments = [newPayment, ...paymentsList];
+    setPaymentsList(nextPayments);
+    saveStoredPayments(nextPayments);
+    void syncUpsertPaymentToCloud(newPayment);
     setAmount('');
     setTrxId('');
     setNote('');
@@ -101,7 +166,10 @@ export const MealPaymentsPage: React.FC = () => {
 
   const handleDeletePayment = (id: string) => {
     if (!window.confirm('Delete this payment entry?')) return;
-    setPaymentsList(prev => prev.filter(p => p.id !== id));
+    const nextPayments = paymentsList.filter(p => p.id !== id);
+    setPaymentsList(nextPayments);
+    saveStoredPayments(nextPayments);
+    void syncDeletePaymentFromCloud(id);
     toast.success('Payment deleted');
   };
 
@@ -224,7 +292,7 @@ export const MealPaymentsPage: React.FC = () => {
                 </div>
               ) : (
                 filteredPayments.map((p) => {
-                  const member = members.find(m => m.id === p.memberId);
+                  const member = allMembers.find(m => m.id === p.memberId);
                   return (
                     <div 
                       key={p.id}

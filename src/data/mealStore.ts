@@ -9,6 +9,9 @@ import {
 import { DEFAULT_MEAL_WEIGHTS } from '../lib/mealReportingEngine';
 
 export const STORAGE_MEAL_MEMBERS = 'advaita_meal_members_v1';
+export const STORAGE_MONTH_MEMBERS = 'advaita_month_members_v1';
+export const MEAL_MEMBERS_UPDATED_EVENT = 'advaita-meal-members-updated';
+export const MEAL_DATA_UPDATED_EVENT = 'advaita-meal-data-updated';
 export const STORAGE_MEAL_OVERRIDES = 'advaita_meal_overrides_v1';
 export const STORAGE_MEAL_BAZAR = 'advaita_meal_bazar_v1';
 export const STORAGE_MEAL_PAYMENTS = 'advaita_meal_payments_v1';
@@ -109,6 +112,86 @@ export function getStoredMealMembers(): MealMember[] {
 
 export function saveStoredMealMembers(members: MealMember[]): void {
   localStorage.setItem(STORAGE_MEAL_MEMBERS, JSON.stringify(members));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(MEAL_MEMBERS_UPDATED_EVENT));
+  }
+}
+
+export function getStoredMonthRosters(): Record<string, string[]> {
+  try {
+    const raw = localStorage.getItem(STORAGE_MONTH_MEMBERS);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveStoredMonthRosters(rosters: Record<string, string[]>): void {
+  localStorage.setItem(STORAGE_MONTH_MEMBERS, JSON.stringify(rosters));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(MEAL_MEMBERS_UPDATED_EVENT));
+  }
+}
+
+export function getPreviousMonthKey(monthKey: string): string {
+  const [yearStr, monthStr] = monthKey.split('-');
+  const year = parseInt(yearStr, 10);
+  const month = parseInt(monthStr, 10);
+  if (!year || !month) return monthKey;
+  const prevDate = new Date(Date.UTC(year, month - 2, 1));
+  const prevYear = prevDate.getUTCFullYear();
+  const prevMonth = String(prevDate.getUTCMonth() + 1).padStart(2, '0');
+  return `${prevYear}-${prevMonth}`;
+}
+
+export function resolveMonthMemberIds(
+  monthKey: string,
+  allMembers: MealMember[] = getStoredMealMembers(),
+  rosters: Record<string, string[]> = getStoredMonthRosters()
+): string[] {
+  const validIds = new Set(allMembers.map((m) => m.id));
+
+  const filterValidUnique = (ids: string[]): string[] => {
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const id of ids) {
+      if (validIds.has(id) && !seen.has(id)) {
+        seen.add(id);
+        result.push(id);
+      }
+    }
+    return result;
+  };
+
+  if (Array.isArray(rosters[monthKey])) {
+    return filterValidUnique(rosters[monthKey]);
+  }
+
+  // Inherit from the most recent configured month strictly before monthKey
+  const priorKeys = Object.keys(rosters)
+    .filter((k) => k < monthKey && Array.isArray(rosters[k]))
+    .sort((a, b) => b.localeCompare(a));
+
+  if (priorKeys.length > 0) {
+    return filterValidUnique(rosters[priorKeys[0]]);
+  }
+
+  // Default fallback: active members whose joinDate is on or before this month
+  return allMembers
+    .filter((m) => m.status === 'ACTIVE' && (!m.joinDate || m.joinDate.slice(0, 7) <= monthKey))
+    .map((m) => m.id);
+}
+
+export function getMembersForMonth(
+  monthKey: string,
+  allMembers: MealMember[] = getStoredMealMembers(),
+  rosters: Record<string, string[]> = getStoredMonthRosters()
+): MealMember[] {
+  const memberMap = new Map(allMembers.map((m) => [m.id, m]));
+  const ids = resolveMonthMemberIds(monthKey, allMembers, rosters);
+  return ids
+    .map((id) => memberMap.get(id))
+    .filter((m): m is MealMember => Boolean(m));
 }
 
 export function getStoredMealOverrides(): MealOverride[] {
@@ -122,6 +205,9 @@ export function getStoredMealOverrides(): MealOverride[] {
 
 export function saveStoredMealOverrides(overrides: MealOverride[]): void {
   localStorage.setItem(STORAGE_MEAL_OVERRIDES, JSON.stringify(overrides));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(MEAL_DATA_UPDATED_EVENT));
+  }
 }
 
 export function getStoredBazar(): BazarEntry[] {
@@ -135,6 +221,9 @@ export function getStoredBazar(): BazarEntry[] {
 
 export function saveStoredBazar(bazar: BazarEntry[]): void {
   localStorage.setItem(STORAGE_MEAL_BAZAR, JSON.stringify(bazar));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(MEAL_DATA_UPDATED_EVENT));
+  }
 }
 
 export function getStoredPayments(): Payment[] {
@@ -148,6 +237,9 @@ export function getStoredPayments(): Payment[] {
 
 export function saveStoredPayments(payments: Payment[]): void {
   localStorage.setItem(STORAGE_MEAL_PAYMENTS, JSON.stringify(payments));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(MEAL_DATA_UPDATED_EVENT));
+  }
 }
 
 export function getStoredWeights(): MealWeight {
@@ -166,6 +258,35 @@ export function saveStoredWeights(weights: MealWeight): void {
 export const STORAGE_MONTH_MEAL_OVERRIDES = 'advaita_month_meal_overrides_v1';
 export const STORAGE_MONTH_PREV_BALANCE_OVERRIDES = 'advaita_month_prev_balance_overrides_v1';
 export const STORAGE_MONTH_DEPOSIT_OVERRIDES = 'advaita_month_deposit_overrides_v1';
+export const STORAGE_MONTH_MANAGERS = 'advaita_month_managers_v1';
+export const STORAGE_MONTH_LOCKS = 'advaita_month_locks_v1';
+
+export function getStoredMonthManagers(defaultMonthKey?: string): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(STORAGE_MONTH_MANAGERS);
+    if (raw) return JSON.parse(raw);
+    return defaultMonthKey ? { [defaultMonthKey]: 'Utpol P.' } : {};
+  } catch {
+    return defaultMonthKey ? { [defaultMonthKey]: 'Utpol P.' } : {};
+  }
+}
+
+export function saveStoredMonthManagers(managers: Record<string, string>): void {
+  localStorage.setItem(STORAGE_MONTH_MANAGERS, JSON.stringify(managers));
+}
+
+export function getStoredMonthLocks(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(STORAGE_MONTH_LOCKS);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveStoredMonthLocks(locks: Record<string, boolean>): void {
+  localStorage.setItem(STORAGE_MONTH_LOCKS, JSON.stringify(locks));
+}
 
 export function getStoredMonthlyMealOverrides(): Record<string, number> {
   try {

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext';
 import { 
@@ -7,9 +7,12 @@ import {
   Sparkles, ChefHat, Sun, Moon, Calendar
 } from 'lucide-react';
 import { 
-  getStoredMealMembers, 
-  getStoredMealOverrides 
+  getMembersForMonth,
+  getStoredMealOverrides,
+  MEAL_MEMBERS_UPDATED_EVENT,
+  MEAL_DATA_UPDATED_EVENT
 } from '../../data/mealStore';
+import { fetchMealCloudState } from '../../services/mealSyncService';
 import { getTodayInDhaka } from '../../lib/mealReportingEngine';
 
 interface MealHeaderProps {
@@ -20,30 +23,45 @@ interface MealHeaderProps {
 export const MealHeader: React.FC<MealHeaderProps> = ({ selectedMonth, onMonthChange }) => {
   const { language } = useLanguage();
   const location = useLocation();
-
   const today = getTodayInDhaka();
+  const [todayMembers, setTodayMembers] = useState(() => getMembersForMonth(today.monthKey));
+  const [allOverrides, setAllOverrides] = useState(() => getStoredMealOverrides());
+
+  useEffect(() => {
+    const syncMembers = () => setTodayMembers(getMembersForMonth(today.monthKey));
+    const syncData = () => {
+      setTodayMembers(getMembersForMonth(today.monthKey));
+      setAllOverrides(getStoredMealOverrides());
+    };
+    window.addEventListener(MEAL_MEMBERS_UPDATED_EVENT, syncMembers);
+    window.addEventListener(MEAL_DATA_UPDATED_EVENT, syncData);
+    window.addEventListener('storage', syncData);
+    void fetchMealCloudState(today.monthKey);
+    return () => {
+      window.removeEventListener(MEAL_MEMBERS_UPDATED_EVENT, syncMembers);
+      window.removeEventListener(MEAL_DATA_UPDATED_EVENT, syncData);
+      window.removeEventListener('storage', syncData);
+    };
+  }, [today.monthKey]);
 
   // Calculate live cook headcount for today
   const { lunchCount, dinnerCount, totalActive } = useMemo(() => {
-    const members = getStoredMealMembers().filter(m => m.status === 'ACTIVE');
-    const overrides = getStoredMealOverrides();
-
     const todayOverrides = new Map<string, { lunch: boolean; dinner: boolean }>();
-    overrides
+    allOverrides
       .filter(o => o.date === today.dateStr)
       .forEach(o => todayOverrides.set(o.memberId, { lunch: o.lunch, dinner: o.dinner }));
 
     let lunch = 0;
     let dinner = 0;
 
-    members.forEach(m => {
+    todayMembers.forEach(m => {
       const o = todayOverrides.get(m.id);
       if (o ? o.lunch : true) lunch++;
       if (o ? o.dinner : true) dinner++;
     });
 
-    return { lunchCount: lunch, dinnerCount: dinner, totalActive: members.length };
-  }, [today.dateStr]);
+    return { lunchCount: lunch, dinnerCount: dinner, totalActive: todayMembers.length };
+  }, [today.dateStr, todayMembers, allOverrides]);
 
   const navItems = [
     { path: '/meals', labelEn: 'Dashboard', labelBn: 'ড্যাশবোর্ড', icon: LayoutDashboard },

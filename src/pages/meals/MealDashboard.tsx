@@ -1,16 +1,22 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext';
 import { MealHeader } from '../../components/meals/MealHeader';
 import { ExportPdfButton } from '../../components/meals/ExportPdfButton';
+import { ManageMembersModal } from '../../components/meals/ManageMembersModal';
 import { 
   ShoppingCart, Utensils, CreditCard, 
   FileSpreadsheet, ArrowUpRight, ArrowDownRight, 
   TrendingUp, Lock, Unlock, MessageSquare, Check,
-  UserCheck
+  UserCheck, UserPlus, UserMinus, Cloud, CloudOff
 } from 'lucide-react';
 import { 
-  getStoredMealMembers, 
+  getStoredMealMembers,
+  saveStoredMealMembers,
+  getStoredMonthRosters,
+  saveStoredMonthRosters,
+  getMembersForMonth,
+  getPreviousMonthKey,
   getStoredMealOverrides, 
   getStoredBazar, 
   getStoredPayments,
@@ -21,47 +27,52 @@ import {
   getStoredMonthlyPrevBalanceOverrides,
   saveStoredMonthlyPrevBalanceOverrides,
   getStoredMonthlyDepositOverrides,
-  saveStoredMonthlyDepositOverrides
+  saveStoredMonthlyDepositOverrides,
+  getStoredMonthManagers,
+  saveStoredMonthManagers,
+  getStoredMonthLocks,
+  saveStoredMonthLocks
 } from '../../data/mealStore';
+import {
+  ALL_MEAL_SYNC_TABLES,
+  fetchMealCloudState,
+  syncUpsertMealMemberToCloud,
+  syncDeleteMealMemberFromCloud,
+  syncMonthRosterToCloud,
+  syncAllMonthRostersToCloud,
+  syncMonthSettingsToCloud
+} from '../../services/mealSyncService';
+import { useSupabaseSync } from '../../hooks/useSupabaseSync';
 import { computeMonthlyReport, getTodayInDhaka } from '../../lib/mealReportingEngine';
-import { type MonthlyRow } from '../../types/mealTypes';
+import { type MealMember, type MonthlyRow } from '../../types/mealTypes';
 import { shareToWhatsAppOrSystem } from '../../utils/shareUtils';
 import { triggerHaptic } from '../../utils/haptics';
 import toast from 'react-hot-toast';
-
-const STORAGE_MONTH_MANAGERS = 'advaita_month_managers_v1';
-const STORAGE_MONTH_LOCKS = 'advaita_month_locks_v1';
 
 export const MealDashboard: React.FC = () => {
   const { language } = useLanguage();
   const today = getTodayInDhaka();
   const [selectedMonth, setSelectedMonth] = useState<string>(today.monthKey);
 
-  const [members] = useState(() => getStoredMealMembers());
-  const [overrides] = useState(() => getStoredMealOverrides());
-  const [bazar] = useState(() => getStoredBazar());
-  const [payments] = useState(() => getStoredPayments());
+  const [allMembers, setAllMembers] = useState<MealMember[]>(() => getStoredMealMembers());
+  const [monthRosters, setMonthRosters] = useState<Record<string, string[]>>(() => getStoredMonthRosters());
+  const [isManageMembersOpen, setIsManageMembersOpen] = useState(false);
+
+  const members = useMemo(
+    () => getMembersForMonth(selectedMonth, allMembers, monthRosters),
+    [selectedMonth, allMembers, monthRosters]
+  );
+
+  const [overrides, setOverrides] = useState(() => getStoredMealOverrides());
+  const [bazar, setBazar] = useState(() => getStoredBazar());
+  const [payments, setPayments] = useState(() => getStoredPayments());
   const [weights] = useState(() => getStoredWeights());
 
   // Month Managers Map { [monthKey]: managerName }
-  const [monthManagers, setMonthManagers] = useState<Record<string, string>>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_MONTH_MANAGERS);
-      return saved ? JSON.parse(saved) : { [today.monthKey]: 'Utpol P.' };
-    } catch {
-      return { [today.monthKey]: 'Utpol P.' };
-    }
-  });
+  const [monthManagers, setMonthManagers] = useState<Record<string, string>>(() => getStoredMonthManagers(today.monthKey));
 
   // Month Locks Map { [monthKey]: boolean }
-  const [monthLocks, setMonthLocks] = useState<Record<string, boolean>>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_MONTH_LOCKS);
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  });
+  const [monthLocks, setMonthLocks] = useState<Record<string, boolean>>(() => getStoredMonthLocks());
 
   // Manual Monthly Meal Overrides { [`${memberId}_${month}`]: number }
   const [monthlyMealOverrides, setMonthlyMealOverrides] = useState<Record<string, number>>(() => getStoredMonthlyMealOverrides());
@@ -73,13 +84,37 @@ export const MealDashboard: React.FC = () => {
   const [monthlyDepositOverrides, setMonthlyDepositOverrides] = useState<Record<string, number>>(() => getStoredMonthlyDepositOverrides());
 
   const [copiedDevoteeId, setCopiedDevoteeId] = useState<string | null>(null);
+  const [cloudSynced, setCloudSynced] = useState<boolean | null>(null);
+
+  const hydrateFromCloud = useCallback(async () => {
+    const cloud = await fetchMealCloudState(today.monthKey);
+    setCloudSynced(cloud.cloudSynced);
+    if (cloud.cloudSynced) {
+      setAllMembers(cloud.members);
+      setMonthRosters(cloud.rosters);
+      setOverrides(cloud.overrides);
+      setBazar(cloud.bazar);
+      setPayments(cloud.payments);
+      setMonthManagers(cloud.monthManagers);
+      setMonthLocks(cloud.monthLocks);
+      setMonthlyMealOverrides(cloud.monthlyMealOverrides);
+      setMonthlyPrevBalanceOverrides(cloud.monthlyPrevBalanceOverrides);
+      setMonthlyDepositOverrides(cloud.monthlyDepositOverrides);
+    }
+  }, [today.monthKey]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_MONTH_MANAGERS, JSON.stringify(monthManagers));
+    void hydrateFromCloud();
+  }, [hydrateFromCloud]);
+
+  useSupabaseSync(ALL_MEAL_SYNC_TABLES, hydrateFromCloud);
+
+  useEffect(() => {
+    saveStoredMonthManagers(monthManagers);
   }, [monthManagers]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_MONTH_LOCKS, JSON.stringify(monthLocks));
+    saveStoredMonthLocks(monthLocks);
   }, [monthLocks]);
 
   useEffect(() => {
@@ -121,7 +156,182 @@ export const MealDashboard: React.FC = () => {
       .reverse();
   }, [bazar, selectedMonth]);
 
-  const activeMembersCount = members.filter(m => m.status === 'ACTIVE').length;
+  const activeMembersCount = members.length;
+
+  const handleAddNewMember = (payload: { name: string; phone?: string; openingBalance: number }) => {
+    if (isLocked) return;
+    triggerHaptic('success');
+    const newMember: MealMember = {
+      id: `member_${Date.now()}`,
+      name: payload.name,
+      phone: payload.phone,
+      cycleOrder: allMembers.length + 1,
+      openingBalance: payload.openingBalance,
+      status: 'ACTIVE',
+      joinDate: `${selectedMonth}-01`,
+    };
+    const nextMembers = [...allMembers, newMember];
+    const nextRosterIds = [...members.map((m) => m.id), newMember.id];
+    const nextRosters = {
+      ...monthRosters,
+      [selectedMonth]: nextRosterIds,
+    };
+    setAllMembers(nextMembers);
+    setMonthRosters(nextRosters);
+    saveStoredMealMembers(nextMembers);
+    saveStoredMonthRosters(nextRosters);
+    void syncUpsertMealMemberToCloud(newMember);
+    void syncMonthRosterToCloud(selectedMonth, nextRosterIds);
+    toast.success(
+      language === 'bn'
+        ? `${newMember.name}-কে ${selectedMonth} মাসে যুক্ত করা হয়েছে`
+        : `${newMember.name} added to ${selectedMonth}`
+    );
+  };
+
+  const handleAddExistingToMonth = (memberId: string) => {
+    if (isLocked) return;
+    const member = allMembers.find((m) => m.id === memberId);
+    if (!member) return;
+    triggerHaptic('light');
+
+    const reactivatedMember = member.status === 'ACTIVE' ? member : { ...member, status: 'ACTIVE' as const };
+    const nextMembers = member.status === 'ACTIVE'
+      ? allMembers
+      : allMembers.map((m) => (m.id === memberId ? reactivatedMember : m));
+
+    const currentIds = members.map((m) => m.id);
+    if (currentIds.includes(memberId)) return;
+
+    const nextRosterIds = [...currentIds, memberId];
+    const nextRosters = {
+      ...monthRosters,
+      [selectedMonth]: nextRosterIds,
+    };
+
+    if (nextMembers !== allMembers) {
+      setAllMembers(nextMembers);
+      saveStoredMealMembers(nextMembers);
+      void syncUpsertMealMemberToCloud(reactivatedMember);
+    }
+    setMonthRosters(nextRosters);
+    saveStoredMonthRosters(nextRosters);
+    void syncMonthRosterToCloud(selectedMonth, nextRosterIds);
+    toast.success(
+      language === 'bn'
+        ? `${member.name}-কে ${selectedMonth} মাসে যুক্ত করা হয়েছে`
+        : `${member.name} added to ${selectedMonth}`
+    );
+  };
+
+  const handleRemoveFromMonth = (memberId: string) => {
+    if (isLocked) return;
+    const member = allMembers.find((m) => m.id === memberId);
+    triggerHaptic('warning');
+    const nextRosterIds = members.filter((m) => m.id !== memberId).map((m) => m.id);
+    const nextRosters = {
+      ...monthRosters,
+      [selectedMonth]: nextRosterIds,
+    };
+    setMonthRosters(nextRosters);
+    saveStoredMonthRosters(nextRosters);
+    void syncMonthRosterToCloud(selectedMonth, nextRosterIds);
+    toast.success(
+      language === 'bn'
+        ? `${member?.name || 'সদস্য'}-কে ${selectedMonth} থেকে বাদ দেওয়া হয়েছে`
+        : `Removed ${member?.name || 'member'} from ${selectedMonth}`
+    );
+  };
+
+  const handleConfirmRemoveRow = (memberId: string, name: string) => {
+    if (isLocked) return;
+    const confirmed = window.confirm(
+      language === 'bn'
+        ? `${name}-কে ${selectedMonth} মাসের তালিকা থেকে বাদ দিতে চান? (আগের মাসের হিসাব ঠিক থাকবে)`
+        : `Remove ${name} from ${selectedMonth}? (Previous months' records stay intact)`
+    );
+    if (confirmed) {
+      handleRemoveFromMonth(memberId);
+    }
+  };
+
+  const handleUpdateMember = (memberId: string, updates: { name: string; phone?: string }) => {
+    triggerHaptic('light');
+    let updatedMember: MealMember | undefined;
+    const nextMembers = allMembers.map((m) => {
+      if (m.id === memberId) {
+        updatedMember = { ...m, name: updates.name, phone: updates.phone };
+        return updatedMember;
+      }
+      return m;
+    });
+    setAllMembers(nextMembers);
+    saveStoredMealMembers(nextMembers);
+    if (updatedMember) {
+      void syncUpsertMealMemberToCloud(updatedMember);
+    }
+    toast.success(language === 'bn' ? 'সদস্যের তথ্য আপডেট হয়েছে' : 'Member updated');
+  };
+
+  const handleDeleteMemberPermanently = (memberId: string) => {
+    if (isLocked) return;
+    const member = allMembers.find((m) => m.id === memberId);
+    triggerHaptic('heavy');
+    const nextMembers = allMembers.filter((m) => m.id !== memberId);
+    const nextRosters: Record<string, string[]> = {};
+    for (const [k, ids] of Object.entries(monthRosters)) {
+      nextRosters[k] = ids.filter((id) => id !== memberId);
+    }
+    setAllMembers(nextMembers);
+    setMonthRosters(nextRosters);
+    saveStoredMealMembers(nextMembers);
+    saveStoredMonthRosters(nextRosters);
+    void syncDeleteMealMemberFromCloud(memberId);
+    void syncAllMonthRostersToCloud(nextRosters);
+    toast.success(
+      language === 'bn'
+        ? `${member?.name || 'সদস্য'} স্থায়ীভাবে মুছে ফেলা হয়েছে`
+        : `${member?.name || 'Member'} deleted permanently`
+    );
+  };
+
+  const handleMoveMember = (memberId: string, direction: 'up' | 'down') => {
+    if (isLocked) return;
+    const ids = members.map((m) => m.id);
+    const idx = ids.indexOf(memberId);
+    if (idx === -1) return;
+    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= ids.length) return;
+    const nextIds = [...ids];
+    [nextIds[idx], nextIds[targetIdx]] = [nextIds[targetIdx], nextIds[idx]];
+    const nextRosters = {
+      ...monthRosters,
+      [selectedMonth]: nextIds,
+    };
+    triggerHaptic('light');
+    setMonthRosters(nextRosters);
+    saveStoredMonthRosters(nextRosters);
+    void syncMonthRosterToCloud(selectedMonth, nextIds);
+  };
+
+  const handleCopyFromPreviousMonth = () => {
+    if (isLocked) return;
+    const prevKey = getPreviousMonthKey(selectedMonth);
+    const prevIds = getMembersForMonth(prevKey, allMembers, monthRosters).map((m) => m.id);
+    const nextRosters = {
+      ...monthRosters,
+      [selectedMonth]: prevIds,
+    };
+    triggerHaptic('medium');
+    setMonthRosters(nextRosters);
+    saveStoredMonthRosters(nextRosters);
+    void syncMonthRosterToCloud(selectedMonth, prevIds);
+    toast.success(
+      language === 'bn'
+        ? `${prevKey} মাসের সদস্য তালিকা ${selectedMonth}-এ কপি হয়েছে`
+        : `Copied ${prevIds.length} members from ${prevKey}`
+    );
+  };
 
   // Totals for table footer
   const totalPrev = report.rows.reduce((sum, r) => sum + r.previousBalance, 0);
@@ -133,16 +343,28 @@ export const MealDashboard: React.FC = () => {
     triggerHaptic('heavy');
     const nextState = !isLocked;
     setMonthLocks(prev => ({ ...prev, [selectedMonth]: nextState }));
+    void syncMonthSettingsToCloud(selectedMonth, {
+      managerName: currentManager,
+      isLocked: nextState,
+      monthlyMealOverrides,
+      monthlyPrevBalanceOverrides,
+      monthlyDepositOverrides,
+    });
     toast.success(nextState ? `Month ${selectedMonth} is now LOCKED 🔒` : `Month ${selectedMonth} is now UNLOCKED 🔓`);
   };
 
   const handleSaveMealOverride = (memberId: string, value: string) => {
     const trimmed = value.trim();
     if (trimmed === '') {
-      setMonthlyMealOverrides(prev => {
-        const next = { ...prev };
-        delete next[`${memberId}_${selectedMonth}`];
-        return next;
+      const next = { ...monthlyMealOverrides };
+      delete next[`${memberId}_${selectedMonth}`];
+      setMonthlyMealOverrides(next);
+      void syncMonthSettingsToCloud(selectedMonth, {
+        managerName: currentManager,
+        isLocked,
+        monthlyMealOverrides: next,
+        monthlyPrevBalanceOverrides,
+        monthlyDepositOverrides,
       });
       triggerHaptic('light');
       toast.success(language === 'bn' ? 'মিল সংখ্যা রিসেট করা হয়েছে' : 'Meal count reset');
@@ -151,17 +373,30 @@ export const MealDashboard: React.FC = () => {
     const num = parseFloat(trimmed);
     if (isNaN(num) || num < 0) return;
     triggerHaptic('light');
-    setMonthlyMealOverrides(prev => ({ ...prev, [`${memberId}_${selectedMonth}`]: num }));
+    const next = { ...monthlyMealOverrides, [`${memberId}_${selectedMonth}`]: num };
+    setMonthlyMealOverrides(next);
+    void syncMonthSettingsToCloud(selectedMonth, {
+      managerName: currentManager,
+      isLocked,
+      monthlyMealOverrides: next,
+      monthlyPrevBalanceOverrides,
+      monthlyDepositOverrides,
+    });
     toast.success(language === 'bn' ? 'মিল সংখ্যা আপডেট হয়েছে' : 'Updated member total meals');
   };
 
   const handleSavePrevBalanceOverride = (memberId: string, value: string) => {
     const trimmed = value.trim();
     if (trimmed === '') {
-      setMonthlyPrevBalanceOverrides(prev => {
-        const next = { ...prev };
-        delete next[`${memberId}_${selectedMonth}`];
-        return next;
+      const next = { ...monthlyPrevBalanceOverrides };
+      delete next[`${memberId}_${selectedMonth}`];
+      setMonthlyPrevBalanceOverrides(next);
+      void syncMonthSettingsToCloud(selectedMonth, {
+        managerName: currentManager,
+        isLocked,
+        monthlyMealOverrides,
+        monthlyPrevBalanceOverrides: next,
+        monthlyDepositOverrides,
       });
       triggerHaptic('light');
       toast.success(language === 'bn' ? 'আগের ব্যালেন্স রিসেট হয়েছে' : 'Last balance reset');
@@ -170,17 +405,30 @@ export const MealDashboard: React.FC = () => {
     const num = parseFloat(trimmed);
     if (isNaN(num)) return;
     triggerHaptic('light');
-    setMonthlyPrevBalanceOverrides(prev => ({ ...prev, [`${memberId}_${selectedMonth}`]: num }));
+    const next = { ...monthlyPrevBalanceOverrides, [`${memberId}_${selectedMonth}`]: num };
+    setMonthlyPrevBalanceOverrides(next);
+    void syncMonthSettingsToCloud(selectedMonth, {
+      managerName: currentManager,
+      isLocked,
+      monthlyMealOverrides,
+      monthlyPrevBalanceOverrides: next,
+      monthlyDepositOverrides,
+    });
     toast.success(language === 'bn' ? 'আগের ব্যালেন্স সংরক্ষিত হয়েছে' : 'Updated Last Balance');
   };
 
   const handleSaveDepositOverride = (memberId: string, value: string) => {
     const trimmed = value.trim();
     if (trimmed === '') {
-      setMonthlyDepositOverrides(prev => {
-        const next = { ...prev };
-        delete next[`${memberId}_${selectedMonth}`];
-        return next;
+      const next = { ...monthlyDepositOverrides };
+      delete next[`${memberId}_${selectedMonth}`];
+      setMonthlyDepositOverrides(next);
+      void syncMonthSettingsToCloud(selectedMonth, {
+        managerName: currentManager,
+        isLocked,
+        monthlyMealOverrides,
+        monthlyPrevBalanceOverrides,
+        monthlyDepositOverrides: next,
       });
       triggerHaptic('light');
       toast.success(language === 'bn' ? 'জমা পরিমাণ রিসেট হয়েছে' : 'Deposit amount reset');
@@ -189,7 +437,15 @@ export const MealDashboard: React.FC = () => {
     const num = parseFloat(trimmed);
     if (isNaN(num) || num < 0) return;
     triggerHaptic('light');
-    setMonthlyDepositOverrides(prev => ({ ...prev, [`${memberId}_${selectedMonth}`]: num }));
+    const next = { ...monthlyDepositOverrides, [`${memberId}_${selectedMonth}`]: num };
+    setMonthlyDepositOverrides(next);
+    void syncMonthSettingsToCloud(selectedMonth, {
+      managerName: currentManager,
+      isLocked,
+      monthlyMealOverrides,
+      monthlyPrevBalanceOverrides,
+      monthlyDepositOverrides: next,
+    });
     toast.success(language === 'bn' ? 'জমা পরিমাণ সংরক্ষিত হয়েছে' : 'Updated member deposits');
   };
 
@@ -400,14 +656,44 @@ export const MealDashboard: React.FC = () => {
                   <FileSpreadsheet size={18} className="text-amber-500" />
                   <span>{language === 'bn' ? 'মাসিক মাস্টার স্টেটমেন্ট ও লেজার' : 'Monthly Master Ledger & Statement'}</span>
                 </h3>
-                <span className="text-[11px] text-slate-400 font-mono">
-                  Month: {selectedMonth} • Rate: ৳{report.mealRate.toFixed(2)}/meal
-                </span>
+                <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                  <span className="text-[11px] text-slate-400 font-mono">
+                    Month: {selectedMonth} • Rate: ৳{report.mealRate.toFixed(2)}/meal
+                  </span>
+                  {cloudSynced === true && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-[10px] font-bold">
+                      <Cloud size={11} />
+                      <span>Cloud Synced</span>
+                    </span>
+                  )}
+                  {cloudSynced === false && (
+                    <span
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/25 text-[10px] font-bold"
+                      title="Run supabase/meal_members_migration.sql in Supabase SQL Editor to enable cloud sync"
+                    >
+                      <CloudOff size={11} />
+                      <span>Local Cache</span>
+                    </span>
+                  )}
+                </div>
               </div>
 
-              {/* Action Bar (Export PDF & Month Lock) */}
+              {/* Action Bar (Manage Members, Export PDF & Month Lock) */}
               <div className="flex items-center gap-2 flex-wrap">
                 
+                {/* Add / Manage Members Button */}
+                <button
+                  onClick={() => setIsManageMembersOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs shadow-xs transition-all cursor-pointer"
+                  title={language === 'bn' ? 'সদস্য যোগ বা বাদ দিন' : 'Add, edit, or remove members for this month'}
+                >
+                  <UserPlus size={14} />
+                  <span>{language === 'bn' ? 'সদস্য' : 'Add / Edit Members'}</span>
+                  <span className="px-1.5 py-0.2 rounded-md bg-slate-950/15 text-[10px] font-mono">
+                    {members.length}
+                  </span>
+                </button>
+
                 {/* Official PDF Export Button */}
                 <ExportPdfButton
                   elementId="dashboard-meal-table-section"
@@ -462,14 +748,34 @@ export const MealDashboard: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
-                    {report.rows.map((row) => {
+                    {report.rows.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="py-10 px-4 text-center text-slate-400 text-xs">
+                          {language === 'bn'
+                            ? `${selectedMonth} মাসে কোনো সদস্য নেই। "সদস্য" বাটনে ক্লিক করে যোগ করুন।`
+                            : `No members in ${selectedMonth}. Click "Add / Edit Members" to add members.`}
+                        </td>
+                      </tr>
+                    ) : report.rows.map((row) => {
                       const totalDeposited = row.previousBalance + row.deposits;
                       const isCopied = copiedDevoteeId === row.memberId;
 
                       return (
-                        <tr key={row.memberId} className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
+                        <tr key={row.memberId} className="group hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                           <td className="py-2.5 px-3.5 font-bold text-slate-900 dark:text-white">
-                            {row.name}
+                            <div className="flex items-center justify-between gap-2">
+                              <span>{row.name}</span>
+                              {!isLocked && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleConfirmRemoveRow(row.memberId, row.name)}
+                                  className="pdf-hide opacity-40 group-hover:opacity-100 p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-all cursor-pointer shrink-0"
+                                  title={language === 'bn' ? `${selectedMonth} থেকে বাদ দিন` : `Remove ${row.name} from ${selectedMonth}`}
+                                >
+                                  <UserMinus size={13} />
+                                </button>
+                              )}
+                            </div>
                           </td>
 
                           {/* Editable Last Bal Cell */}
@@ -651,7 +957,15 @@ export const MealDashboard: React.FC = () => {
                 <select
                   value={currentManager}
                   onChange={(e) => {
-                    setMonthManagers(prev => ({ ...prev, [selectedMonth]: e.target.value }));
+                    const nextMgr = e.target.value;
+                    setMonthManagers(prev => ({ ...prev, [selectedMonth]: nextMgr }));
+                    void syncMonthSettingsToCloud(selectedMonth, {
+                      managerName: nextMgr,
+                      isLocked,
+                      monthlyMealOverrides,
+                      monthlyPrevBalanceOverrides,
+                      monthlyDepositOverrides,
+                    });
                     toast.success(`Manager assigned for ${selectedMonth}`);
                   }}
                   className="rounded-xl border border-amber-400/40 bg-white dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-white p-1.5 focus:ring-2 focus:ring-amber-500 cursor-pointer"
@@ -659,6 +973,9 @@ export const MealDashboard: React.FC = () => {
                   {members.map(m => (
                     <option key={m.id} value={m.name}>{m.name}</option>
                   ))}
+                  {!members.some(m => m.name === currentManager) && currentManager && (
+                    <option value={currentManager}>{currentManager}</option>
+                  )}
                 </select>
               </div>
             </div>
@@ -718,6 +1035,22 @@ export const MealDashboard: React.FC = () => {
         </div>
 
       </div>
+
+      <ManageMembersModal
+        isOpen={isManageMembersOpen}
+        onClose={() => setIsManageMembersOpen(false)}
+        selectedMonth={selectedMonth}
+        isLocked={isLocked}
+        allMembers={allMembers}
+        monthMembers={members}
+        onAddNewMember={handleAddNewMember}
+        onAddExistingToMonth={handleAddExistingToMonth}
+        onRemoveFromMonth={handleRemoveFromMonth}
+        onUpdateMember={handleUpdateMember}
+        onDeleteMemberPermanently={handleDeleteMemberPermanently}
+        onMoveMember={handleMoveMember}
+        onCopyFromPreviousMonth={handleCopyFromPreviousMonth}
+      />
     </div>
   );
 };

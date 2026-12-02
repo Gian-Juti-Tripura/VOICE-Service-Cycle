@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { MealHeader } from '../../components/meals/MealHeader';
 import { ExportPdfButton } from '../../components/meals/ExportPdfButton';
@@ -7,15 +7,19 @@ import {
   Printer, Download, Send
 } from 'lucide-react';
 import { 
-  getStoredMealMembers, 
+  getMembersForMonth, 
   getStoredBazar, 
   getStoredPayments, 
   getStoredMealOverrides, 
   getStoredWeights,
   getStoredMonthlyMealOverrides,
   getStoredMonthlyPrevBalanceOverrides,
-  getStoredMonthlyDepositOverrides
+  getStoredMonthlyDepositOverrides,
+  MEAL_MEMBERS_UPDATED_EVENT,
+  MEAL_DATA_UPDATED_EVENT
 } from '../../data/mealStore';
+import { ALL_MEAL_SYNC_TABLES, fetchMealCloudState } from '../../services/mealSyncService';
+import { useSupabaseSync } from '../../hooks/useSupabaseSync';
 import { computeMonthlyReport, getTodayInDhaka } from '../../lib/mealReportingEngine';
 import { type MonthlyRow } from '../../types/mealTypes';
 import { shareToWhatsAppOrSystem } from '../../utils/shareUtils';
@@ -30,10 +34,41 @@ export const MealReportsPage: React.FC = () => {
   const [copiedDevoteeId, setCopiedDevoteeId] = useState<string | null>(null);
   const [copiedGroupReport, setCopiedGroupReport] = useState(false);
 
-  const members = useMemo(() => getStoredMealMembers(), []);
-  const overrides = useMemo(() => getStoredMealOverrides(), []);
-  const bazar = useMemo(() => getStoredBazar(), []);
-  const payments = useMemo(() => getStoredPayments(), []);
+  const [members, setMembers] = useState(() => getMembersForMonth(selectedMonth));
+  const [overrides, setOverrides] = useState(() => getStoredMealOverrides());
+  const [bazar, setBazar] = useState(() => getStoredBazar());
+  const [payments, setPayments] = useState(() => getStoredPayments());
+  const [monthlyMealOverrides, setMonthlyMealOverrides] = useState(() => getStoredMonthlyMealOverrides());
+  const [monthlyPrevOverrides, setMonthlyPrevOverrides] = useState(() => getStoredMonthlyPrevBalanceOverrides());
+  const [monthlyDepositOverrides, setMonthlyDepositOverrides] = useState(() => getStoredMonthlyDepositOverrides());
+
+  const syncLocalFromStorage = useCallback(() => {
+    setMembers(getMembersForMonth(selectedMonth));
+    setOverrides(getStoredMealOverrides());
+    setBazar(getStoredBazar());
+    setPayments(getStoredPayments());
+    setMonthlyMealOverrides(getStoredMonthlyMealOverrides());
+    setMonthlyPrevOverrides(getStoredMonthlyPrevBalanceOverrides());
+    setMonthlyDepositOverrides(getStoredMonthlyDepositOverrides());
+  }, [selectedMonth]);
+
+  useEffect(() => {
+    syncLocalFromStorage();
+    window.addEventListener(MEAL_MEMBERS_UPDATED_EVENT, syncLocalFromStorage);
+    window.addEventListener(MEAL_DATA_UPDATED_EVENT, syncLocalFromStorage);
+    return () => {
+      window.removeEventListener(MEAL_MEMBERS_UPDATED_EVENT, syncLocalFromStorage);
+      window.removeEventListener(MEAL_DATA_UPDATED_EVENT, syncLocalFromStorage);
+    };
+  }, [syncLocalFromStorage]);
+
+  const handleCloudRefresh = useCallback(async () => {
+    await fetchMealCloudState(selectedMonth);
+    syncLocalFromStorage();
+  }, [selectedMonth, syncLocalFromStorage]);
+
+  useSupabaseSync(ALL_MEAL_SYNC_TABLES, handleCloudRefresh);
+
   const weights = useMemo(() => getStoredWeights(), []);
 
   const report = useMemo(() => {
@@ -45,11 +80,11 @@ export const MealReportsPage: React.FC = () => {
       overrides, 
       [], 
       weights,
-      getStoredMonthlyMealOverrides(),
-      getStoredMonthlyPrevBalanceOverrides(),
-      getStoredMonthlyDepositOverrides()
+      monthlyMealOverrides,
+      monthlyPrevOverrides,
+      monthlyDepositOverrides
     );
-  }, [selectedMonth, members, bazar, payments, overrides, weights]);
+  }, [selectedMonth, members, bazar, payments, overrides, weights, monthlyMealOverrides, monthlyPrevOverrides, monthlyDepositOverrides]);
 
   // Generate Personal Devotee WhatsApp Statement
   const generatePersonalBill = (row: MonthlyRow) => {

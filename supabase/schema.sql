@@ -148,7 +148,7 @@ CREATE TABLE IF NOT EXISTS public.announcements (
 -- 9. Daily Meal Attendance & Guest Overrides
 CREATE TABLE IF NOT EXISTS public.meal_overrides (
     id TEXT PRIMARY KEY,
-    member_id TEXT NOT NULL REFERENCES public.members(id) ON DELETE CASCADE,
+    member_id TEXT NOT NULL,
     date_str DATE NOT NULL,
     breakfast BOOLEAN NOT NULL DEFAULT true,
     lunch BOOLEAN NOT NULL DEFAULT true,
@@ -167,7 +167,7 @@ CREATE TABLE IF NOT EXISTS public.bazar_entries (
     date_str DATE NOT NULL,
     month_str TEXT NOT NULL, -- YYYY-MM
     buyer_name TEXT NOT NULL,
-    buyer_member_id TEXT REFERENCES public.members(id) ON DELETE SET NULL,
+    buyer_member_id TEXT,
     category TEXT NOT NULL CHECK (category IN ('VEGETABLES', 'GRAINS_DAL', 'DAIRY_GHEE', 'SPICES_OIL', 'GAS_FUEL', 'CLEANING', 'FEAST_SPECIAL', 'OTHER')),
     items_detail TEXT NOT NULL,
     amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
@@ -179,7 +179,7 @@ CREATE TABLE IF NOT EXISTS public.bazar_entries (
 -- 11. Devotee Meal Deposits & Payments
 CREATE TABLE IF NOT EXISTS public.meal_payments (
     id TEXT PRIMARY KEY,
-    member_id TEXT NOT NULL REFERENCES public.members(id) ON DELETE CASCADE,
+    member_id TEXT NOT NULL,
     amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
     date_str DATE NOT NULL,
     month_str TEXT NOT NULL, -- YYYY-MM
@@ -193,13 +193,44 @@ CREATE TABLE IF NOT EXISTS public.meal_payments (
 -- 12. Devotee Balance Adjustments (Surplus/Due carry-forwards)
 CREATE TABLE IF NOT EXISTS public.balance_adjustments (
     id TEXT PRIMARY KEY,
-    member_id TEXT NOT NULL REFERENCES public.members(id) ON DELETE CASCADE,
+    member_id TEXT NOT NULL,
     amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
     adjustment_type TEXT NOT NULL CHECK (adjustment_type IN ('CREDIT', 'DEBIT')),
     date_str DATE NOT NULL,
     month_str TEXT NOT NULL,
     note TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+-- 12b. Flexible Meal Members Directory & Per-Month Rosters / Ledger Settings
+CREATE TABLE IF NOT EXISTS public.meal_members (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    phone TEXT,
+    cycle_order INTEGER DEFAULT 0,
+    opening_balance NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+    status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    join_date TEXT NOT NULL DEFAULT '2026-01-01',
+    leave_date TEXT,
+    notes TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+CREATE TABLE IF NOT EXISTS public.meal_month_rosters (
+    month_key TEXT PRIMARY KEY,
+    member_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
+CREATE TABLE IF NOT EXISTS public.meal_month_settings (
+    month_key TEXT PRIMARY KEY,
+    manager_name TEXT,
+    is_locked BOOLEAN NOT NULL DEFAULT false,
+    meal_overrides JSONB NOT NULL DEFAULT '{}'::jsonb,
+    prev_balance_overrides JSONB NOT NULL DEFAULT '{}'::jsonb,
+    deposit_overrides JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
 
 -- 13. Student Ashram Discipline Registry (VOICE & Lotus Groups)
@@ -284,6 +315,9 @@ ALTER TABLE public.meal_overrides ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.bazar_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.meal_payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.balance_adjustments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.meal_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.meal_month_rosters ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.meal_month_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.discipline_students ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.daily_discipline_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.discipline_auditor_assignments ENABLE ROW LEVEL SECURITY;
@@ -317,6 +351,15 @@ CREATE POLICY "Public read for meal payments" ON public.meal_payments FOR SELECT
 
 DROP POLICY IF EXISTS "Public read for balance adjustments" ON public.balance_adjustments;
 CREATE POLICY "Public read for balance adjustments" ON public.balance_adjustments FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Public read for meal_members" ON public.meal_members;
+CREATE POLICY "Public read for meal_members" ON public.meal_members FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Public read for meal_month_rosters" ON public.meal_month_rosters;
+CREATE POLICY "Public read for meal_month_rosters" ON public.meal_month_rosters FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Public read for meal_month_settings" ON public.meal_month_settings;
+CREATE POLICY "Public read for meal_month_settings" ON public.meal_month_settings FOR SELECT USING (true);
 
 DROP POLICY IF EXISTS "Public read for discipline students" ON public.discipline_students;
 CREATE POLICY "Public read for discipline students" ON public.discipline_students FOR SELECT USING (true);
@@ -374,6 +417,15 @@ CREATE POLICY "Manage meal payments" ON public.meal_payments FOR ALL USING (true
 DROP POLICY IF EXISTS "Manage balance adjustments" ON public.balance_adjustments;
 CREATE POLICY "Manage balance adjustments" ON public.balance_adjustments FOR ALL USING (true);
 
+DROP POLICY IF EXISTS "Manage meal_members" ON public.meal_members;
+CREATE POLICY "Manage meal_members" ON public.meal_members FOR ALL USING (true);
+
+DROP POLICY IF EXISTS "Manage meal_month_rosters" ON public.meal_month_rosters;
+CREATE POLICY "Manage meal_month_rosters" ON public.meal_month_rosters FOR ALL USING (true);
+
+DROP POLICY IF EXISTS "Manage meal_month_settings" ON public.meal_month_settings;
+CREATE POLICY "Manage meal_month_settings" ON public.meal_month_settings FOR ALL USING (true);
+
 DROP POLICY IF EXISTS "Manage discipline students" ON public.discipline_students;
 CREATE POLICY "Manage discipline students" ON public.discipline_students FOR ALL USING (true);
 
@@ -423,6 +475,18 @@ BEGIN
     END;
     BEGIN
         ALTER PUBLICATION supabase_realtime ADD TABLE public.balance_adjustments;
+    EXCEPTION WHEN duplicate_object THEN NULL;
+    END;
+    BEGIN
+        ALTER PUBLICATION supabase_realtime ADD TABLE public.meal_members;
+    EXCEPTION WHEN duplicate_object THEN NULL;
+    END;
+    BEGIN
+        ALTER PUBLICATION supabase_realtime ADD TABLE public.meal_month_rosters;
+    EXCEPTION WHEN duplicate_object THEN NULL;
+    END;
+    BEGIN
+        ALTER PUBLICATION supabase_realtime ADD TABLE public.meal_month_settings;
     EXCEPTION WHEN duplicate_object THEN NULL;
     END;
     BEGIN

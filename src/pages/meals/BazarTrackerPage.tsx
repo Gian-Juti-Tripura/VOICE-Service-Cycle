@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { MealHeader } from '../../components/meals/MealHeader';
 import { 
@@ -8,9 +8,18 @@ import {
 import { 
   getStoredBazar, 
   saveStoredBazar, 
-  getStoredMealMembers,
-  BAZAR_CATEGORIES_INFO
+  getMembersForMonth,
+  BAZAR_CATEGORIES_INFO,
+  MEAL_MEMBERS_UPDATED_EVENT,
+  MEAL_DATA_UPDATED_EVENT
 } from '../../data/mealStore';
+import {
+  ALL_MEAL_SYNC_TABLES,
+  fetchMealCloudState,
+  syncUpsertBazarEntryToCloud,
+  syncDeleteBazarEntryFromCloud
+} from '../../services/mealSyncService';
+import { useSupabaseSync } from '../../hooks/useSupabaseSync';
 import { type BazarEntry, type BazarCategory } from '../../types/mealTypes';
 import { getTodayInDhaka } from '../../lib/mealReportingEngine';
 import { triggerHaptic } from '../../utils/haptics';
@@ -22,11 +31,40 @@ export const BazarTrackerPage: React.FC = () => {
 
   const [selectedMonth, setSelectedMonth] = useState<string>(today.monthKey);
   const [bazarList, setBazarList] = useState<BazarEntry[]>(() => getStoredBazar());
-  const members = useMemo(() => getStoredMealMembers(), []);
+  const [members, setMembers] = useState(() => getMembersForMonth(selectedMonth));
+
+  const syncLocalFromStorage = useCallback(() => {
+    setMembers(getMembersForMonth(selectedMonth));
+    const latest = getStoredBazar();
+    setBazarList(prev => (JSON.stringify(prev) === JSON.stringify(latest) ? prev : latest));
+  }, [selectedMonth]);
+
+  useEffect(() => {
+    syncLocalFromStorage();
+    window.addEventListener(MEAL_MEMBERS_UPDATED_EVENT, syncLocalFromStorage);
+    window.addEventListener(MEAL_DATA_UPDATED_EVENT, syncLocalFromStorage);
+    return () => {
+      window.removeEventListener(MEAL_MEMBERS_UPDATED_EVENT, syncLocalFromStorage);
+      window.removeEventListener(MEAL_DATA_UPDATED_EVENT, syncLocalFromStorage);
+    };
+  }, [syncLocalFromStorage]);
+
+  const handleCloudRefresh = useCallback(async () => {
+    await fetchMealCloudState(selectedMonth);
+    syncLocalFromStorage();
+  }, [selectedMonth, syncLocalFromStorage]);
+
+  useSupabaseSync(ALL_MEAL_SYNC_TABLES, handleCloudRefresh);
 
   // Form State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [buyer, setBuyer] = useState(members[0]?.name || 'Utpol P.');
+
+  useEffect(() => {
+    if (members.length > 0 && !members.some((m) => m.name === buyer)) {
+      setBuyer(members[0].name);
+    }
+  }, [members, buyer]);
   const [category, setCategory] = useState<BazarCategory>('VEGETABLES');
   const [items, setItems] = useState('');
   const [amount, setAmount] = useState('');
@@ -38,10 +76,6 @@ export const BazarTrackerPage: React.FC = () => {
   // Search & Category Filter
   const [searchQuery, setSearchQuery] = useState('');
   const [filterCategory, setFilterCategory] = useState<BazarCategory | 'ALL'>('ALL');
-
-  useEffect(() => {
-    saveStoredBazar(bazarList);
-  }, [bazarList]);
 
   // Filtered bazar list
   const filteredBazar = useMemo(() => {
@@ -134,7 +168,10 @@ export const BazarTrackerPage: React.FC = () => {
       createdAt: new Date().toISOString()
     };
 
-    setBazarList(prev => [newEntry, ...prev]);
+    const nextBazar = [newEntry, ...bazarList];
+    setBazarList(nextBazar);
+    saveStoredBazar(nextBazar);
+    void syncUpsertBazarEntryToCloud(newEntry);
     setItems('');
     setAmount('');
     setNotes('');
@@ -147,7 +184,10 @@ export const BazarTrackerPage: React.FC = () => {
   const handleDeleteBazar = (id: string) => {
     triggerHaptic('warning');
     if (!window.confirm('Delete this bazar entry?')) return;
-    setBazarList(prev => prev.filter(b => b.id !== id));
+    const nextBazar = bazarList.filter(b => b.id !== id);
+    setBazarList(nextBazar);
+    saveStoredBazar(nextBazar);
+    void syncDeleteBazarEntryFromCloud(id);
     toast.success('Deleted entry');
   };
 

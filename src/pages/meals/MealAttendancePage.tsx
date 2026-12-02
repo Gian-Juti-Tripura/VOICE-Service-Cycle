@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useLanguage } from '../../context/LanguageContext';
 import { MealHeader } from '../../components/meals/MealHeader';
 import { 
@@ -7,11 +7,20 @@ import {
   CheckCheck, XCircle
 } from 'lucide-react';
 import { 
-  getStoredMealMembers, 
+  getMembersForMonth, 
   getStoredMealOverrides, 
-  saveStoredMealOverrides 
+  saveStoredMealOverrides,
+  MEAL_MEMBERS_UPDATED_EVENT,
+  MEAL_DATA_UPDATED_EVENT
 } from '../../data/mealStore';
-import { type MealMember, type MealOverride } from '../../types/mealTypes';
+import {
+  ALL_MEAL_SYNC_TABLES,
+  fetchMealCloudState,
+  syncUpsertMealOverrideToCloud,
+  syncUpsertMealOverridesToCloud
+} from '../../services/mealSyncService';
+import { useSupabaseSync } from '../../hooks/useSupabaseSync';
+import { type MealOverride } from '../../types/mealTypes';
 import { triggerHaptic } from '../../utils/haptics';
 import toast from 'react-hot-toast';
 
@@ -19,14 +28,34 @@ export const MealAttendancePage: React.FC = () => {
   const { language } = useLanguage();
 
   const [selectedDate, setSelectedDate] = useState<Date>(new Date());
-  const [members] = useState<MealMember[]>(() => getStoredMealMembers());
   const [overrides, setOverrides] = useState<MealOverride[]>(() => getStoredMealOverrides());
-
-  useEffect(() => {
-    saveStoredMealOverrides(overrides);
-  }, [overrides]);
+  const [members, setMembers] = useState(() => getMembersForMonth(selectedDate.toISOString().split('T')[0].slice(0, 7)));
 
   const dateIso = selectedDate.toISOString().split('T')[0];
+  const dateMonthKey = dateIso.slice(0, 7);
+
+  const syncLocalFromStorage = useCallback(() => {
+    setMembers(getMembersForMonth(dateMonthKey));
+    const latest = getStoredMealOverrides();
+    setOverrides(prev => (JSON.stringify(prev) === JSON.stringify(latest) ? prev : latest));
+  }, [dateMonthKey]);
+
+  useEffect(() => {
+    syncLocalFromStorage();
+    window.addEventListener(MEAL_MEMBERS_UPDATED_EVENT, syncLocalFromStorage);
+    window.addEventListener(MEAL_DATA_UPDATED_EVENT, syncLocalFromStorage);
+    return () => {
+      window.removeEventListener(MEAL_MEMBERS_UPDATED_EVENT, syncLocalFromStorage);
+      window.removeEventListener(MEAL_DATA_UPDATED_EVENT, syncLocalFromStorage);
+    };
+  }, [syncLocalFromStorage]);
+
+  const handleCloudRefresh = useCallback(async () => {
+    await fetchMealCloudState(dateMonthKey);
+    syncLocalFromStorage();
+  }, [dateMonthKey, syncLocalFromStorage]);
+
+  useSupabaseSync(ALL_MEAL_SYNC_TABLES, handleCloudRefresh);
   const dateFormatted = selectedDate.toLocaleDateString(language === 'bn' ? 'bn-BD' : 'en-GB', { 
     weekday: 'long', 
     day: 'numeric', 
@@ -63,45 +92,48 @@ export const MealAttendancePage: React.FC = () => {
       [mealKey]: !current[mealKey]
     };
 
-    setOverrides(prev => {
-      const filtered = prev.filter(o => !(o.memberId === memberId && o.date === dateIso));
-      return [...filtered, updated];
-    });
+    const nextOverrides = [
+      ...overrides.filter(o => !(o.memberId === memberId && o.date === dateIso)),
+      updated,
+    ];
+    setOverrides(nextOverrides);
+    saveStoredMealOverrides(nextOverrides);
+    void syncUpsertMealOverrideToCloud(updated);
   };
 
   // Bulk actions for today
   const handleBulkToggle = (action: 'ALL_ON' | 'ALL_OFF' | 'LUNCH_OFF' | 'DINNER_OFF') => {
     triggerHaptic('medium');
-    const activeMembers = members.filter(m => m.status === 'ACTIVE');
-    
-    setOverrides(prev => {
-      const filtered = prev.filter(o => o.date !== dateIso);
-      const newEntries: MealOverride[] = activeMembers.map(m => {
-        const existing = prev.find(o => o.memberId === m.id && o.date === dateIso);
-        const base = existing || {
-          id: `${m.id}_${dateIso}`,
-          memberId: m.id,
-          date: dateIso,
-          breakfast: true,
-          lunch: true,
-          dinner: true,
-        };
+    const activeMembers = members;
+    const filtered = overrides.filter(o => o.date !== dateIso);
+    const newEntries: MealOverride[] = activeMembers.map(m => {
+      const existing = overrides.find(o => o.memberId === m.id && o.date === dateIso);
+      const base = existing || {
+        id: `${m.id}_${dateIso}`,
+        memberId: m.id,
+        date: dateIso,
+        breakfast: true,
+        lunch: true,
+        dinner: true,
+      };
 
-        if (action === 'ALL_ON') return { ...base, breakfast: true, lunch: true, dinner: true };
-        if (action === 'ALL_OFF') return { ...base, breakfast: false, lunch: false, dinner: false };
-        if (action === 'LUNCH_OFF') return { ...base, lunch: false };
-        if (action === 'DINNER_OFF') return { ...base, dinner: false };
-        return base;
-      });
-
-      return [...filtered, ...newEntries];
+      if (action === 'ALL_ON') return { ...base, breakfast: true, lunch: true, dinner: true };
+      if (action === 'ALL_OFF') return { ...base, breakfast: false, lunch: false, dinner: false };
+      if (action === 'LUNCH_OFF') return { ...base, lunch: false };
+      if (action === 'DINNER_OFF') return { ...base, dinner: false };
+      return base;
     });
+
+    const nextOverrides = [...filtered, ...newEntries];
+    setOverrides(nextOverrides);
+    saveStoredMealOverrides(nextOverrides);
+    void syncUpsertMealOverridesToCloud(newEntries);
 
     toast.success(language === 'bn' ? 'উপস্থিতি আপডেট করা হয়েছে!' : 'Attendance updated!');
   };
 
   // Compute Headcount for this date
-  const counts = members.filter(m => m.status === 'ACTIVE').reduce((acc, m) => {
+  const counts = members.reduce((acc, m) => {
     const meal = getMemberMeal(m.id);
     if (meal.breakfast) acc.breakfast++;
     if (meal.lunch) acc.lunch++;
@@ -109,7 +141,7 @@ export const MealAttendancePage: React.FC = () => {
     return acc;
   }, { breakfast: 0, lunch: 0, dinner: 0 });
 
-  const totalActive = members.filter(m => m.status === 'ACTIVE').length;
+  const totalActive = members.length;
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-6 sm:py-8 px-4 sm:px-6 lg:px-8">
