@@ -77,6 +77,15 @@ CREATE TABLE IF NOT EXISTS public.assignment_overrides (
     timestamp BIGINT NOT NULL DEFAULT extract(epoch from now())::bigint
 );
 
+-- 4b. Emergency Roster Per-Date Config (Presence, Active Services, Manual Swaps)
+CREATE TABLE IF NOT EXISTS public.emergency_roster_configs (
+    date_str TEXT PRIMARY KEY,
+    present_member_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    active_service_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
+    custom_assignments JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
+);
+
 -- 5. Sadhana Logs Table (Scales 1-4 Daily Logs)
 CREATE TABLE IF NOT EXISTS public.sadhana_logs (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -312,6 +321,7 @@ CREATE TABLE IF NOT EXISTS public.camp_registrations (
 ALTER TABLE public.members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.services ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.assignment_overrides ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.emergency_roster_configs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.sadhana_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.study_notes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.department_tasks ENABLE ROW LEVEL SECURITY;
@@ -338,6 +348,9 @@ CREATE POLICY "Public read for services" ON public.services FOR SELECT USING (tr
 
 DROP POLICY IF EXISTS "Public read for overrides" ON public.assignment_overrides;
 CREATE POLICY "Public read for overrides" ON public.assignment_overrides FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Public read for emergency_roster_configs" ON public.emergency_roster_configs;
+CREATE POLICY "Public read for emergency_roster_configs" ON public.emergency_roster_configs FOR SELECT USING (true);
 
 DROP POLICY IF EXISTS "Public read for announcements" ON public.announcements;
 CREATE POLICY "Public read for announcements" ON public.announcements FOR SELECT USING (true);
@@ -398,6 +411,9 @@ CREATE POLICY "Users can manage own camp registrations" ON public.camp_registrat
 DROP POLICY IF EXISTS "Manage overrides" ON public.assignment_overrides;
 CREATE POLICY "Manage overrides" ON public.assignment_overrides FOR ALL USING (true);
 
+DROP POLICY IF EXISTS "Manage emergency_roster_configs" ON public.emergency_roster_configs;
+CREATE POLICY "Manage emergency_roster_configs" ON public.emergency_roster_configs FOR ALL USING (true);
+
 DROP POLICY IF EXISTS "Manage members" ON public.members;
 CREATE POLICY "Manage members" ON public.members FOR ALL USING (true);
 
@@ -456,6 +472,10 @@ BEGIN
     END;
     BEGIN
         ALTER PUBLICATION supabase_realtime ADD TABLE public.assignment_overrides;
+    EXCEPTION WHEN duplicate_object THEN NULL;
+    END;
+    BEGIN
+        ALTER PUBLICATION supabase_realtime ADD TABLE public.emergency_roster_configs;
     EXCEPTION WHEN duplicate_object THEN NULL;
     END;
     BEGIN

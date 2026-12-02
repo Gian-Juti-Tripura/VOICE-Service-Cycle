@@ -31,8 +31,6 @@ import {
   ArrowRightLeft
 } from 'lucide-react';
 
-const STORAGE_KEY_PREFIX = 'advaita_emergency_roster_';
-
 export const EmergencyRosterPage: React.FC = () => {
   const { language } = useLanguage();
   const { role } = useAuth();
@@ -79,14 +77,15 @@ export const EmergencyRosterPage: React.FC = () => {
     setCustomAssignments({});
   }, [selectedDateIso]);
 
-  // Load initial members and services from localDb
+  // Load initial members, services, overrides, and cloud emergency config
   const loadBaseData = useCallback(async () => {
     setLoading(true);
     try {
-      const [membersData, servicesData, overridesData] = await Promise.all([
+      const [membersData, servicesData, overridesData, savedConfig] = await Promise.all([
         localDb.getMembers(),
         localDb.getServices(),
-        localDb.getOverridesByDate(selectedDateIso)
+        localDb.getOverridesByDate(selectedDateIso),
+        localDb.getEmergencyRosterConfig(selectedDateIso),
       ]);
 
       const sortedM = [...membersData].sort((a, b) => a.cycleOrder - b.cycleOrder);
@@ -95,29 +94,31 @@ export const EmergencyRosterPage: React.FC = () => {
       setAllMembers(sortedM);
       setAllServices(sortedS);
 
-      // Try loading stored configuration for this date
-      const savedConfigStr = localStorage.getItem(`${STORAGE_KEY_PREFIX}${selectedDateIso}`);
-      if (savedConfigStr) {
-        try {
-          const parsed = JSON.parse(savedConfigStr);
-          if (Array.isArray(parsed.presentMemberIds) && parsed.presentMemberIds.length > 0) {
-            setPresentMemberIds(parsed.presentMemberIds);
-          } else {
-            initializeDefaults(sortedM, sortedS, overridesData);
-          }
-          if (Array.isArray(parsed.activeServiceIds) && parsed.activeServiceIds.length > 0) {
-            setActiveServiceIds(parsed.activeServiceIds);
-          } else {
-            setActiveServiceIds(sortedS.filter(s => s.isActive).map(s => s.id));
-          }
-          if (parsed.customAssignments && typeof parsed.customAssignments === 'object') {
-            setCustomAssignments(parsed.customAssignments);
-          } else {
-            setCustomAssignments({});
-          }
-        } catch {
+      if (savedConfig) {
+        const validMemberIds = new Set(sortedM.map(m => m.id));
+        const validServiceIds = new Set(sortedS.map(s => s.id));
+        const filteredPresent = savedConfig.presentMemberIds.filter(id => validMemberIds.has(id));
+        const filteredServices = savedConfig.activeServiceIds.filter(id => validServiceIds.has(id));
+
+        if (filteredPresent.length > 0) {
+          setPresentMemberIds(filteredPresent);
+        } else {
           initializeDefaults(sortedM, sortedS, overridesData);
         }
+
+        if (filteredServices.length > 0) {
+          setActiveServiceIds(filteredServices);
+        } else {
+          setActiveServiceIds(sortedS.filter(s => s.isActive).map(s => s.id));
+        }
+
+        const filteredCustom: Record<string, string> = {};
+        Object.entries(savedConfig.customAssignments || {}).forEach(([sId, mId]) => {
+          if (validServiceIds.has(sId) && validMemberIds.has(mId)) {
+            filteredCustom[sId] = mId;
+          }
+        });
+        setCustomAssignments(filteredCustom);
       } else {
         initializeDefaults(sortedM, sortedS, overridesData);
       }
@@ -132,27 +133,22 @@ export const EmergencyRosterPage: React.FC = () => {
     void loadBaseData();
   }, [loadBaseData]);
 
-  useSupabaseSync(['members', 'services', 'assignment_overrides'], () => {
+  useSupabaseSync(['members', 'services', 'assignment_overrides', 'emergency_roster_configs'], () => {
     void loadBaseData();
   });
 
-  // Persist config to localStorage whenever modified
+  // Persist config to localStorage + Supabase whenever modified
   const saveCurrentConfig = (
     newPresentIds: string[], 
     newServiceIds: string[], 
     newCustomMap: Record<string, string>
   ) => {
-    try {
-      const config = {
-        dateStr: selectedDateIso,
-        presentMemberIds: newPresentIds,
-        activeServiceIds: newServiceIds,
-        customAssignments: newCustomMap
-      };
-      localStorage.setItem(`${STORAGE_KEY_PREFIX}${selectedDateIso}`, JSON.stringify(config));
-    } catch (e) {
-      console.warn('Failed to persist emergency config', e);
-    }
+    void localDb.saveEmergencyRosterConfig({
+      dateStr: selectedDateIso,
+      presentMemberIds: newPresentIds,
+      activeServiceIds: newServiceIds,
+      customAssignments: newCustomMap,
+    });
   };
 
   const changeDate = (days: number) => {

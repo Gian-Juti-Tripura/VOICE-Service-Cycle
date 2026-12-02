@@ -51,6 +51,13 @@ export interface AnnouncementRecord {
   createdAt: string;
 }
 
+export interface EmergencyRosterConfigRecord {
+  dateStr: string;
+  presentMemberIds: string[];
+  activeServiceIds: string[];
+  customAssignments: Record<string, string>;
+}
+
 export const CANONICAL_MEMBERS_LIST: Member[] = [
   { id: 'member_0', fullName: 'UTPOL P.', cycleOrder: 0, isActive: true, phone: '01790839891', dob: '2001-09-18', createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-01T00:00:00Z' },
   { id: 'member_1', fullName: 'CHAITANYA P.', cycleOrder: 1, isActive: true, phone: '01331982443', dob: '2003-11-02', createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-01T00:00:00Z' },
@@ -493,6 +500,90 @@ export const localDb = {
   deleteOverride: async (id: string): Promise<void> => {
     const { error } = await supabase.from('assignment_overrides').delete().eq('id', id);
     if (error) throw new Error(error.message);
+  },
+
+  // Emergency Roster Per-Date Config
+  getEmergencyRosterConfig: async (dateStr: string): Promise<EmergencyRosterConfigRecord | null> => {
+    const storageKey = `advaita_emergency_roster_${dateStr}`;
+    let localConfig: EmergencyRosterConfigRecord | null = null;
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        localConfig = {
+          dateStr,
+          presentMemberIds: Array.isArray(parsed.presentMemberIds) ? parsed.presentMemberIds.map(String) : [],
+          activeServiceIds: Array.isArray(parsed.activeServiceIds) ? parsed.activeServiceIds.map(String) : [],
+          customAssignments: parsed.customAssignments && typeof parsed.customAssignments === 'object'
+            ? parsed.customAssignments
+            : {},
+        };
+      }
+    } catch {
+      localConfig = null;
+    }
+
+    try {
+      const { data, error } = await supabase
+        .from('emergency_roster_configs')
+        .select('*')
+        .eq('date_str', dateStr)
+        .maybeSingle();
+
+      if (error) throw new Error(error.message);
+
+      if (data) {
+        const cloudConfig: EmergencyRosterConfigRecord = {
+          dateStr: String(data.date_str || dateStr),
+          presentMemberIds: Array.isArray(data.present_member_ids) ? data.present_member_ids.map(String) : [],
+          activeServiceIds: Array.isArray(data.active_service_ids) ? data.active_service_ids.map(String) : [],
+          customAssignments: data.custom_assignments && typeof data.custom_assignments === 'object'
+            ? data.custom_assignments
+            : {},
+        };
+        localStorage.setItem(storageKey, JSON.stringify(cloudConfig));
+        return cloudConfig;
+      }
+
+      // First-time seed if user already customized this date locally before cloud migration
+      if (localConfig) {
+        void supabase.from('emergency_roster_configs').upsert({
+          date_str: dateStr,
+          present_member_ids: localConfig.presentMemberIds,
+          active_service_ids: localConfig.activeServiceIds,
+          custom_assignments: localConfig.customAssignments,
+          updated_at: new Date().toISOString(),
+        });
+      }
+      return localConfig;
+    } catch (err) {
+      console.warn('Supabase emergency roster sync unavailable (using local cache):', err);
+      return localConfig;
+    }
+  },
+
+  saveEmergencyRosterConfig: async (config: EmergencyRosterConfigRecord): Promise<void> => {
+    const storageKey = `advaita_emergency_roster_${config.dateStr}`;
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(config));
+    } catch {
+      // ignore storage quota errors
+    }
+
+    try {
+      const { error } = await supabase.from('emergency_roster_configs').upsert({
+        date_str: config.dateStr,
+        present_member_ids: config.presentMemberIds,
+        active_service_ids: config.activeServiceIds,
+        custom_assignments: config.customAssignments,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) {
+        console.warn('Failed to sync emergency roster config to Supabase:', error.message);
+      }
+    } catch (err) {
+      console.warn('Network error syncing emergency roster config:', err);
+    }
   },
 
   // Sadhana Logs
