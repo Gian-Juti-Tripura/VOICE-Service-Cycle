@@ -9,6 +9,7 @@ import {
   getStoredBazar, 
   saveStoredBazar, 
   getMembersForMonth,
+  getDefaultDateForMealMonth,
   BAZAR_CATEGORIES_INFO,
   MEAL_MEMBERS_UPDATED_EVENT,
   MEAL_DATA_UPDATED_EVENT
@@ -20,16 +21,14 @@ import {
   syncDeleteBazarEntryFromCloud
 } from '../../services/mealSyncService';
 import { useSupabaseSync } from '../../hooks/useSupabaseSync';
+import { useSelectedMealMonth } from '../../hooks/useSelectedMealMonth';
 import { type BazarEntry, type BazarCategory } from '../../types/mealTypes';
-import { getTodayInDhaka } from '../../lib/mealReportingEngine';
 import { triggerHaptic } from '../../utils/haptics';
 import toast from 'react-hot-toast';
 
 export const BazarTrackerPage: React.FC = () => {
   const { language } = useLanguage();
-  const today = getTodayInDhaka();
-
-  const [selectedMonth, setSelectedMonth] = useState<string>(today.monthKey);
+  const { selectedMonth, setSelectedMonth, today } = useSelectedMealMonth();
   const [bazarList, setBazarList] = useState<BazarEntry[]>(() => getStoredBazar());
   const [members, setMembers] = useState(() => getMembersForMonth(selectedMonth));
 
@@ -68,7 +67,13 @@ export const BazarTrackerPage: React.FC = () => {
   const [category, setCategory] = useState<BazarCategory>('VEGETABLES');
   const [items, setItems] = useState('');
   const [amount, setAmount] = useState('');
-  const [date, setDate] = useState(today.dateStr);
+  const [date, setDate] = useState(() => getDefaultDateForMealMonth(selectedMonth, today));
+
+  useEffect(() => {
+    if (!isAddModalOpen) {
+      setDate(getDefaultDateForMealMonth(selectedMonth, today));
+    }
+  }, [selectedMonth, isAddModalOpen, today]);
   const [notes, setNotes] = useState('');
   const [receiptImage, setReceiptImage] = useState<string | null>(null);
   const [previewReceiptUrl, setPreviewReceiptUrl] = useState<string | null>(null);

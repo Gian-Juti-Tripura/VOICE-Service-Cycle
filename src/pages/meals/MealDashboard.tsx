@@ -43,7 +43,8 @@ import {
   syncMonthSettingsToCloud
 } from '../../services/mealSyncService';
 import { useSupabaseSync } from '../../hooks/useSupabaseSync';
-import { computeMonthlyReport, getTodayInDhaka } from '../../lib/mealReportingEngine';
+import { useSelectedMealMonth } from '../../hooks/useSelectedMealMonth';
+import { computeMonthlyReport } from '../../lib/mealReportingEngine';
 import { type MealMember, type MonthlyRow } from '../../types/mealTypes';
 import { shareToWhatsAppOrSystem } from '../../utils/shareUtils';
 import { triggerHaptic } from '../../utils/haptics';
@@ -51,8 +52,7 @@ import toast from 'react-hot-toast';
 
 export const MealDashboard: React.FC = () => {
   const { language } = useLanguage();
-  const today = getTodayInDhaka();
-  const [selectedMonth, setSelectedMonth] = useState<string>(today.monthKey);
+  const { selectedMonth, setSelectedMonth, today } = useSelectedMealMonth();
 
   const [allMembers, setAllMembers] = useState<MealMember[]>(() => getStoredMealMembers());
   const [monthRosters, setMonthRosters] = useState<Record<string, string[]>>(() => getStoredMonthRosters());

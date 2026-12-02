@@ -260,6 +260,41 @@ export const STORAGE_MONTH_PREV_BALANCE_OVERRIDES = 'advaita_month_prev_balance_
 export const STORAGE_MONTH_DEPOSIT_OVERRIDES = 'advaita_month_deposit_overrides_v1';
 export const STORAGE_MONTH_MANAGERS = 'advaita_month_managers_v1';
 export const STORAGE_MONTH_LOCKS = 'advaita_month_locks_v1';
+export const SESSION_SELECTED_MEAL_MONTH = 'advaita_meal_selected_month_v1';
+
+const MONTH_KEY_RE = /^\d{4}-\d{2}$/;
+
+export function getStoredSelectedMealMonth(fallbackMonthKey: string): string {
+  try {
+    if (typeof window !== 'undefined' && typeof sessionStorage !== 'undefined') {
+      const saved = sessionStorage.getItem(SESSION_SELECTED_MEAL_MONTH);
+      if (saved && MONTH_KEY_RE.test(saved)) {
+        return saved;
+      }
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return fallbackMonthKey;
+}
+
+export function saveStoredSelectedMealMonth(monthKey: string): void {
+  if (!MONTH_KEY_RE.test(monthKey)) return;
+  try {
+    if (typeof window !== 'undefined' && typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(SESSION_SELECTED_MEAL_MONTH, monthKey);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+export function getDefaultDateForMealMonth(
+  monthKey: string,
+  today: { monthKey: string; dateStr: string }
+): string {
+  return monthKey === today.monthKey ? today.dateStr : `${monthKey}-01`;
+}
 
 export function getStoredMonthManagers(defaultMonthKey?: string): Record<string, string> {
   try {

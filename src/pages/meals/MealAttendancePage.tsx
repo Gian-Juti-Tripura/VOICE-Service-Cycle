@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { 
   getMembersForMonth, 
+  getDefaultDateForMealMonth,
   getStoredMealOverrides, 
   saveStoredMealOverrides,
   MEAL_MEMBERS_UPDATED_EVENT,
@@ -20,16 +21,20 @@ import {
   syncUpsertMealOverridesToCloud
 } from '../../services/mealSyncService';
 import { useSupabaseSync } from '../../hooks/useSupabaseSync';
+import { useSelectedMealMonth } from '../../hooks/useSelectedMealMonth';
 import { type MealOverride } from '../../types/mealTypes';
 import { triggerHaptic } from '../../utils/haptics';
 import toast from 'react-hot-toast';
 
 export const MealAttendancePage: React.FC = () => {
   const { language } = useLanguage();
+  const { selectedMonth, setSelectedMonth, today } = useSelectedMealMonth();
 
-  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+  const [selectedDate, setSelectedDate] = useState<Date>(
+    () => new Date(`${getDefaultDateForMealMonth(selectedMonth, today)}T12:00:00Z`)
+  );
   const [overrides, setOverrides] = useState<MealOverride[]>(() => getStoredMealOverrides());
-  const [members, setMembers] = useState(() => getMembersForMonth(selectedDate.toISOString().split('T')[0].slice(0, 7)));
+  const [members, setMembers] = useState(() => getMembersForMonth(selectedMonth));
 
   const dateIso = selectedDate.toISOString().split('T')[0];
   const dateMonthKey = dateIso.slice(0, 7);
@@ -57,17 +62,27 @@ export const MealAttendancePage: React.FC = () => {
 
   useSupabaseSync(ALL_MEAL_SYNC_TABLES, handleCloudRefresh);
   const dateFormatted = selectedDate.toLocaleDateString(language === 'bn' ? 'bn-BD' : 'en-GB', { 
+    timeZone: 'Asia/Dhaka',
     weekday: 'long', 
     day: 'numeric', 
     month: 'long', 
     year: 'numeric' 
   });
 
+  const handleMonthChange = (nextMonth: string) => {
+    setSelectedMonth(nextMonth);
+    setSelectedDate(new Date(`${getDefaultDateForMealMonth(nextMonth, today)}T12:00:00Z`));
+  };
+
   const changeDate = (days: number) => {
     triggerHaptic('light');
     const next = new Date(selectedDate);
-    next.setDate(next.getDate() + days);
+    next.setUTCDate(next.getUTCDate() + days);
     setSelectedDate(next);
+    const nextMonth = next.toISOString().split('T')[0].slice(0, 7);
+    if (nextMonth !== selectedMonth) {
+      setSelectedMonth(nextMonth);
+    }
   };
 
   // Get or create override entry for a devotee on this date
@@ -148,7 +163,7 @@ export const MealAttendancePage: React.FC = () => {
       <div className="max-w-6xl mx-auto space-y-6">
         
         {/* Navigation & Header */}
-        <MealHeader />
+        <MealHeader selectedMonth={selectedMonth} onMonthChange={handleMonthChange} />
 
         {/* Date Navigator Card & Quick Stats */}
         <div className="rounded-3xl p-5 sm:p-6 bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-xs space-y-4">
@@ -178,7 +193,10 @@ export const MealAttendancePage: React.FC = () => {
                 <ChevronRight size={18} />
               </button>
               <button 
-                onClick={() => setSelectedDate(new Date())} 
+                onClick={() => {
+                  setSelectedMonth(today.monthKey);
+                  setSelectedDate(new Date(`${today.dateStr}T12:00:00Z`));
+                }} 
                 className="ml-1 px-2.5 py-1 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl transition-all"
               >
                 Today

@@ -10,6 +10,7 @@ import {
   saveStoredPayments, 
   getStoredMealMembers,
   getMembersForMonth,
+  getDefaultDateForMealMonth,
   getStoredBazar,
   getStoredMealOverrides,
   getStoredWeights,
@@ -26,15 +27,14 @@ import {
   syncDeletePaymentFromCloud
 } from '../../services/mealSyncService';
 import { useSupabaseSync } from '../../hooks/useSupabaseSync';
+import { useSelectedMealMonth } from '../../hooks/useSelectedMealMonth';
 import { type Payment, type PaymentMethod } from '../../types/mealTypes';
-import { computeMonthlyReport, getTodayInDhaka } from '../../lib/mealReportingEngine';
+import { computeMonthlyReport } from '../../lib/mealReportingEngine';
 import toast from 'react-hot-toast';
 
 export const MealPaymentsPage: React.FC = () => {
   const { language } = useLanguage();
-  const today = getTodayInDhaka();
-
-  const [selectedMonth, setSelectedMonth] = useState<string>(today.monthKey);
+  const { selectedMonth, setSelectedMonth, today } = useSelectedMealMonth();
   const [paymentsList, setPaymentsList] = useState<Payment[]>(() => getStoredPayments());
   const [allMembers, setAllMembers] = useState(() => getStoredMealMembers());
   const [members, setMembers] = useState(() => getMembersForMonth(selectedMonth, allMembers));
@@ -88,7 +88,13 @@ export const MealPaymentsPage: React.FC = () => {
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('BKASH');
   const [trxId, setTrxId] = useState('');
-  const [date, setDate] = useState(today.dateStr);
+  const [date, setDate] = useState(() => getDefaultDateForMealMonth(selectedMonth, today));
+
+  useEffect(() => {
+    if (!isAddModalOpen) {
+      setDate(getDefaultDateForMealMonth(selectedMonth, today));
+    }
+  }, [selectedMonth, isAddModalOpen, today]);
   const [note, setNote] = useState('');
 
   // Search
