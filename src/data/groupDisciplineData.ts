@@ -143,18 +143,18 @@ export const EMERGENCY_REASONS = [
 
 
 export const INITIAL_DISCIPLINE_STUDENTS: StudentDisciplineRecord[] = [
-  { id: 'member_0', name: 'UTPOL P.', group: 'VOICE', phone: '+880 1790-839891', cycleOrder: 1, monthlyStrikes: 0, status: 'ACTIVE' },
-  { id: 'member_1', name: 'CHAITANYA P.', group: 'VOICE', phone: '+880 1331-982443', cycleOrder: 2, monthlyStrikes: 1, status: 'WARNED' },
-  { id: 'member_2', name: 'GIAN P.', group: 'VOICE', phone: '+8801571328549', cycleOrder: 3, monthlyStrikes: 1, status: 'WARNED' },
-  { id: 'member_5', name: 'DIPEN P.', group: 'VOICE', phone: '01571422381', cycleOrder: 6, monthlyStrikes: 1, status: 'WARNED' },
-  { id: 'member_6', name: 'ANKON P.', group: 'VOICE', phone: '01933503979', cycleOrder: 7, monthlyStrikes: 3, status: 'DEMOTION_DUE' },
-  { id: 'member_7', name: 'ANTOR P.', group: 'VOICE', phone: '+880 1704-370139', cycleOrder: 8, monthlyStrikes: 4, status: 'DEMOTION_DUE' },
-  { id: 'member_8', name: 'ROTON P.', group: 'VOICE', phone: '+880 1750-504601', cycleOrder: 9, monthlyStrikes: 1, status: 'WARNED' },
-  { id: 'member_9', name: 'JOY S. P.', group: 'VOICE', phone: '+880 1734-550288', cycleOrder: 10, monthlyStrikes: 2, status: 'WARNED' },
-  { id: 'member_10', name: 'JOYKANT P.', group: 'VOICE', phone: '+880 1754-034183', cycleOrder: 11, monthlyStrikes: 1, status: 'WARNED' },
-  { id: 'member_11', name: 'BAPPI C. P.', group: 'VOICE', cycleOrder: 12, monthlyStrikes: 1, status: 'WARNED' },
-  { id: 'member_3', name: 'PRANTO P.', group: 'LOTUS', phone: '+880 1609-302008', cycleOrder: 4, monthlyStrikes: 2, status: 'WARNED' },
-  { id: 'member_4', name: 'SANGA P.', group: 'LOTUS', phone: '+880 1722-711849', cycleOrder: 5, monthlyStrikes: 8, status: 'DISMISSED' },
+  { id: 'member_0', name: 'Utpol Das Khocon Prabhu', group: 'VOICE', phone: '+880 1790-839891', cycleOrder: 1, monthlyStrikes: 0, status: 'ACTIVE' },
+  { id: 'member_1', name: 'Caitanya Sachikumar Prabhu', group: 'VOICE', phone: '+880 1331-982443', cycleOrder: 2, monthlyStrikes: 1, status: 'WARNED' },
+  { id: 'member_2', name: 'Gian Juti Tripura Prabhu', group: 'VOICE', phone: '+8801571328549', cycleOrder: 3, monthlyStrikes: 1, status: 'WARNED' },
+  { id: 'member_5', name: 'Dipendranath Roy Prabhu', group: 'VOICE', phone: '01571422381', cycleOrder: 6, monthlyStrikes: 1, status: 'WARNED' },
+  { id: 'member_6', name: 'Ankon Nath Prabhu', group: 'VOICE', phone: '01933503979', cycleOrder: 7, monthlyStrikes: 3, status: 'DEMOTION_DUE' },
+  { id: 'member_7', name: 'Antor Kumar M. Prabhu', group: 'VOICE', phone: '+880 1704-370139', cycleOrder: 8, monthlyStrikes: 4, status: 'DEMOTION_DUE' },
+  { id: 'member_8', name: 'Roton Roy Prabhu', group: 'VOICE', phone: '+880 1750-504601', cycleOrder: 9, monthlyStrikes: 1, status: 'WARNED' },
+  { id: 'member_9', name: 'Utshob Sarkar Joy Prabhu', group: 'VOICE', phone: '+880 1734-550288', cycleOrder: 10, monthlyStrikes: 2, status: 'WARNED' },
+  { id: 'member_10', name: 'Joykanto Roy Prabhu', group: 'VOICE', phone: '+880 1754-034183', cycleOrder: 11, monthlyStrikes: 1, status: 'WARNED' },
+  { id: 'member_11', name: 'Bappa Chardra S. Prabhu', group: 'VOICE', cycleOrder: 12, monthlyStrikes: 1, status: 'WARNED' },
+  { id: 'member_3', name: 'Pranto Chandra Das Prabhu', group: 'LOTUS', phone: '+880 1609-302008', cycleOrder: 4, monthlyStrikes: 2, status: 'WARNED' },
+  { id: 'member_4', name: 'Sangakara Das Prabhu', group: 'LOTUS', phone: '+880 1722-711849', cycleOrder: 5, monthlyStrikes: 8, status: 'DISMISSED' },
 ];
 
 export const createDefaultDailyRecordsForDate = (dateIso: string): Record<string, DailyDisciplineEntry> => {

@@ -623,18 +623,18 @@ ON CONFLICT (id) DO UPDATE SET
 
 -- Initial Discipline Students (VOICE & Lotus Groups - Matching the 12 active students)
 INSERT INTO public.discipline_students (id, name, group_type, phone, cycle_order, monthly_strikes, status) VALUES
-('member_0', 'UTPOL P.', 'VOICE', '+880 1790-839891', 0, 0, 'ACTIVE'),
-('member_1', 'CHAITANYA P.', 'VOICE', '+880 1331-982443', 1, 0, 'ACTIVE'),
-('member_2', 'GIAN P.', 'VOICE', '+8801571328549', 2, 0, 'ACTIVE'),
-('member_3', 'PRANTO P.', 'LOTUS', '+880 1609-302008', 3, 0, 'ACTIVE'),
-('member_4', 'SANGA P.', 'LOTUS', '+880 1722-711849', 4, 0, 'ACTIVE'),
-('member_5', 'DIPEN P.', 'VOICE', '01571422381', 5, 0, 'ACTIVE'),
-('member_6', 'ANKON P.', 'VOICE', '01933503979', 6, 0, 'ACTIVE'),
-('member_7', 'ANTOR P.', 'VOICE', '+880 1704-370139', 7, 0, 'ACTIVE'),
-('member_8', 'ROTON P.', 'VOICE', '+880 1750-504601', 8, 0, 'ACTIVE'),
-('member_9', 'JOY S. P.', 'VOICE', '+880 1734-550288', 9, 0, 'ACTIVE'),
-('member_10', 'JOYKANT P.', 'VOICE', '+880 1754-034183', 10, 0, 'ACTIVE'),
-('member_11', 'BAPPI C. P.', 'VOICE', '+880 1799-100306', 11, 0, 'ACTIVE')
+('member_0', 'Utpol Das Khocon Prabhu', 'VOICE', '+880 1790-839891', 0, 0, 'ACTIVE'),
+('member_1', 'Caitanya Sachikumar Prabhu', 'VOICE', '+880 1331-982443', 1, 0, 'ACTIVE'),
+('member_2', 'Gian Juti Tripura Prabhu', 'VOICE', '+8801571328549', 2, 0, 'ACTIVE'),
+('member_3', 'Pranto Chandra Das Prabhu', 'LOTUS', '+880 1609-302008', 3, 0, 'ACTIVE'),
+('member_4', 'Sangakara Das Prabhu', 'LOTUS', '+880 1722-711849', 4, 0, 'ACTIVE'),
+('member_5', 'Dipendranath Roy Prabhu', 'VOICE', '01571422381', 5, 0, 'ACTIVE'),
+('member_6', 'Ankon Nath Prabhu', 'VOICE', '01933503979', 6, 0, 'ACTIVE'),
+('member_7', 'Antor Kumar M. Prabhu', 'VOICE', '+880 1704-370139', 7, 0, 'ACTIVE'),
+('member_8', 'Roton Roy Prabhu', 'VOICE', '+880 1750-504601', 8, 0, 'ACTIVE'),
+('member_9', 'Utshob Sarkar Joy Prabhu', 'VOICE', '+880 1734-550288', 9, 0, 'ACTIVE'),
+('member_10', 'Joykanto Roy Prabhu', 'VOICE', '+880 1754-034183', 10, 0, 'ACTIVE'),
+('member_11', 'Bappa Chardra S. Prabhu', 'VOICE', '+880 1799-100306', 11, 0, 'ACTIVE')
 ON CONFLICT (id) DO UPDATE SET
     name = EXCLUDED.name,
     group_type = EXCLUDED.group_type,

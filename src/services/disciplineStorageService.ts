@@ -29,6 +29,30 @@ export const cleanStudentName = (name?: string | null): string => {
   return name.replace(/\s*\(Pranto C Das\)/gi, '').replace(/\s*\(Sangakara Das\)/gi, '').trim();
 };
 
+const LEGACY_SHORT_NAME_MAP: Record<string, { legacy: string; full: string }> = {
+  member_0: { legacy: 'UTPOL P.', full: 'Utpol Das Khocon Prabhu' },
+  member_1: { legacy: 'CHAITANYA P.', full: 'Caitanya Sachikumar Prabhu' },
+  member_2: { legacy: 'GIAN P.', full: 'Gian Juti Tripura Prabhu' },
+  member_3: { legacy: 'PRANTO P.', full: 'Pranto Chandra Das Prabhu' },
+  member_4: { legacy: 'SANGA P.', full: 'Sangakara Das Prabhu' },
+  member_5: { legacy: 'DIPEN P.', full: 'Dipendranath Roy Prabhu' },
+  member_6: { legacy: 'ANKON P.', full: 'Ankon Nath Prabhu' },
+  member_7: { legacy: 'ANTOR P.', full: 'Antor Kumar M. Prabhu' },
+  member_8: { legacy: 'ROTON P.', full: 'Roton Roy Prabhu' },
+  member_9: { legacy: 'JOY S. P.', full: 'Utshob Sarkar Joy Prabhu' },
+  member_10: { legacy: 'JOYKANT P.', full: 'Joykanto Roy Prabhu' },
+  member_11: { legacy: 'BAPPI C. P.', full: 'Bappa Chardra S. Prabhu' },
+};
+
+const upgradeLegacyStudentName = (id: string, rawName?: string | null): { name: string; upgraded: boolean } => {
+  const cleaned = cleanStudentName(rawName);
+  const mapping = LEGACY_SHORT_NAME_MAP[id];
+  if (mapping && cleaned.toUpperCase() === mapping.legacy.toUpperCase()) {
+    return { name: mapping.full, upgraded: true };
+  }
+  return { name: cleaned, upgraded: false };
+};
+
 /**
  * Read cached students from LocalStorage (instant 0ms startup)
  */
@@ -38,7 +62,7 @@ export function getCachedDisciplineStudents(): StudentDisciplineRecord[] {
     const list: StudentDisciplineRecord[] = saved ? JSON.parse(saved) : INITIAL_DISCIPLINE_STUDENTS;
     return (Array.isArray(list) ? list : INITIAL_DISCIPLINE_STUDENTS).map(s => ({
       ...s,
-      name: cleanStudentName(s?.name)
+      name: upgradeLegacyStudentName(s.id, s?.name).name
     }));
   } catch {
     return INITIAL_DISCIPLINE_STUDENTS.map(s => ({
@@ -76,15 +100,26 @@ export async function fetchDisciplineStudents(): Promise<StudentDisciplineRecord
       return getCachedDisciplineStudents();
     }
 
-    const students: StudentDisciplineRecord[] = data.map(row => ({
-      id: String(row.id),
-      name: cleanStudentName(row.name),
-      group: (row.group_type as GroupType) || 'VOICE',
-      phone: row.phone || '',
-      cycleOrder: row.cycle_order ?? 0,
-      monthlyStrikes: row.monthly_strikes ?? 0,
-      status: (row.status as StudentDisciplineRecord['status']) || 'ACTIVE',
-    }));
+    const upgradedIds: Array<{ id: string; name: string }> = [];
+    const students: StudentDisciplineRecord[] = data.map(row => {
+      const id = String(row.id);
+      const { name, upgraded } = upgradeLegacyStudentName(id, row.name);
+      if (upgraded) upgradedIds.push({ id, name });
+      return {
+        id,
+        name,
+        group: (row.group_type as GroupType) || 'VOICE',
+        phone: row.phone || '',
+        cycleOrder: row.cycle_order ?? 0,
+        monthlyStrikes: row.monthly_strikes ?? 0,
+        status: (row.status as StudentDisciplineRecord['status']) || 'ACTIVE',
+      };
+    });
+
+    // Persist upgraded full names back to Supabase cleanly (non-blocking)
+    if (upgradedIds.length > 0) {
+      Promise.all(upgradedIds.map(({ id, name }) => updateStudentNameInCloud(id, name))).catch(() => {});
+    }
 
     // Cache locally so local storage immediately reflects Supabase
     try {
